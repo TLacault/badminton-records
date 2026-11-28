@@ -35,11 +35,31 @@ export interface RenderInputs {
   outputPath: string
 }
 
-export interface RenderPlan {
+/** One ffmpeg run; `seconds` is the length it writes, so progress can be weighed across runs. */
+export interface RenderStep {
   args: string[]
+  seconds: number
+}
+
+/**
+ * Pieces first (intro, each clip, outro: one ffmpeg each, into temp files),
+ * then one join that adds the music and encodes the film. A single graph ran
+ * every clip's branch at once: nine 2160 portrait clips took 10.6 GB and the
+ * OOM killer ended the render. One clip at a time costs one clip's memory.
+ */
+export interface RenderPlan {
+  steps: RenderStep[]
+  /** Text files the steps read (the join's ffconcat list): written before the first step. */
+  files: { path: string, content: string }[]
+  /** The piece files, deleted once the join is done or has failed. */
+  temps: string[]
   /** Length of the finished film, so progress can be a percentage. */
   duration: number
 }
+
+/** Pieces are re-encoded once more by the join, so they are kept near lossless. */
+// No B-frames: the join cuts each piece at an outpoint, and a dropped packet must never be a reference.
+const PIECE_CODEC = ['-c:v', 'libx264', '-preset', 'veryfast', '-crf', '12', '-bf', '0', '-pix_fmt', 'yuv420p', '-c:a', 'pcm_s16le', '-ar', '48000', '-ac', '2']
 
 const GRADE_FILTERS: Record<string, string> = {
   none: '',
@@ -154,12 +174,55 @@ export function buildRenderPlan(inputs: RenderInputs): RenderPlan {
   const windowTop = portrait ? even((width * SHORT_FRAME.windowTop) / SHORT_FRAME.width) : 0
   const overlap = project.transition === 'cut' ? 0 : Math.max(0.05, project.transitionSeconds)
 
-  const args: string[] = ['-hide_banner', '-nostdin', '-y']
-  const filters: string[] = []
-
-  /** Every piece to be joined, in order, with the length it contributes. */
-  const pieces: { video: string, audio: string, seconds: number }[] = []
+  let args: string[] = []
+  let filters: string[] = []
   let index = 0
+  const steps: RenderStep[] = []
+
+  /** Every piece to be joined, in order: its streams in the join and the length it contributes. */
+  const pieces: { video: string, audio: string, seconds: number, path: string }[] = []
+
+  function begin() {
+    args = ['-hide_banner', '-nostdin', '-y']
+    filters = []
+    index = 0
+  }
+
+  /**
+   * Closes the piece being built into its own ffmpeg run. With a transition,
+   * the piece opens on the last `overlap` seconds of the one before (already
+   * on disk) faded into its own start, and the join drops that tail from the
+   * piece before: every transition is two short inputs, never the whole reel.
+   */
+  function end(video: string, audio: string, seconds: number) {
+    const before = pieces.at(-1)
+    if (before && overlap > 0) {
+      args.push('-ss', round(before.seconds - overlap), '-i', before.path)
+      const tail = index++
+      filters.push(
+        `[${tail}:v]setpts=PTS-STARTPTS,fps=${project.output.fps},format=yuv420p[tv]`,
+        `[tv][${video}]xfade=transition=${XFADE[project.transition] ?? 'fade'}:duration=${round(overlap)}:offset=0[xv]`,
+        `[${tail}:a]asetpts=PTS-STARTPTS,aresample=48000[ta]`,
+        `[ta][${audio}]acrossfade=d=${round(overlap)}:c1=tri:c2=tri[xa]`,
+      )
+      video = 'xv'
+      audio = 'xa'
+    }
+    const path = `${outputPath}.piece${pieces.length}.mkv`
+    args.push(
+      '-filter_complex', filters.join(';'),
+      '-map', `[${video}]`,
+      '-map', `[${audio}]`,
+      ...PIECE_CODEC,
+      '-r', String(project.output.fps),
+      '-t', round(seconds),
+      '-progress', 'pipe:1',
+      '-nostats',
+      path,
+    )
+    steps.push({ args, seconds })
+    pieces.push({ video: `${pieces.length}:v`, audio: `${pieces.length}:a`, seconds, path })
+  }
 
   function silence(seconds: number, label: string) {
     // A bookend cut without sound still needs an audio stream, or concat sees
@@ -170,15 +233,17 @@ export function buildRenderPlan(inputs: RenderInputs): RenderPlan {
   }
 
   if (intro && project.intro) {
+    begin()
     args.push('-i', intro.path)
     const at = index++
     filters.push(`[${at}:v]${bookendChain(project, width, height)}[iv]`)
     if (intro.hasAudio) filters.push(`[${at}:a]asetpts=PTS-STARTPTS,aresample=48000[ia]`)
     else silence(intro.duration, 'ia')
-    pieces.push({ video: 'iv', audio: 'ia', seconds: intro.duration })
+    end('iv', 'ia', intro.duration)
   }
 
   clips.forEach((clip, i) => {
+    begin()
     // -ss before -i seeks by index rather than by decoding up to the point,
     // which is the difference between a clip opening instantly and ffmpeg
     // chewing through forty minutes of match for every one of twenty clips.
@@ -242,47 +307,33 @@ export function buildRenderPlan(inputs: RenderInputs): RenderPlan {
     }
     if (source.hasAudio) filters.push(`[${at}:a]${audioChain(clip, project)}[a${i}]`)
     else silence(outSeconds(clip), `a${i}`)
-    pieces.push({ video: `v${i}`, audio: `a${i}`, seconds: outSeconds(clip) })
+    end(`v${i}`, `a${i}`, outSeconds(clip))
   })
 
   if (outro && project.outro) {
+    begin()
     args.push('-i', outro.path)
     const at = index++
     filters.push(`[${at}:v]${bookendChain(project, width, height)}[ov]`)
     if (outro.hasAudio) filters.push(`[${at}:a]asetpts=PTS-STARTPTS,aresample=48000[oa]`)
     else silence(outro.duration, 'oa')
-    pieces.push({ video: 'ov', audio: 'oa', seconds: outro.duration })
+    end('ov', 'oa', outro.duration)
   }
 
-  let videoLabel = pieces[0]!.video
-  let audioLabel = pieces[0]!.audio
-  let running = pieces[0]!.seconds
-
-  if (pieces.length > 1 && project.transition === 'cut') {
-    const chain = pieces.map(p => `[${p.video}][${p.audio}]`).join('')
-    filters.push(`${chain}concat=n=${pieces.length}:v=1:a=1[cv][ca]`)
-    videoLabel = 'cv'
-    audioLabel = 'ca'
-    running = pieces.reduce((total, p) => total + p.seconds, 0)
-  }
-  else if (pieces.length > 1) {
-    // xfade joins two streams at a time, so the reel is folded left to right.
-    // Its offset is measured on the *result so far*, which is why `running`
-    // has to be carried rather than recomputed from the clip list.
-    const kind = XFADE[project.transition] ?? 'fade'
-    pieces.slice(1).forEach((piece, i) => {
-      const offset = Math.max(0, running - overlap)
-      const nextV = `xv${i}`
-      const nextA = `xa${i}`
-      filters.push(
-        `[${videoLabel}][${piece.video}]xfade=transition=${kind}:duration=${round(overlap)}:offset=${round(offset)}[${nextV}]`,
-        `[${audioLabel}][${piece.audio}]acrossfade=d=${round(overlap)}:c1=tri:c2=tri[${nextA}]`,
-      )
-      videoLabel = nextV
-      audioLabel = nextA
-      running = running + piece.seconds - overlap
-    })
-  }
+  // The join reads the pieces one after another (concat demuxer: one input,
+  // one decoder), each cut where the next one's transition took over.
+  const list = `${outputPath}.pieces.ffconcat`
+  const lines = ['ffconcat version 1.0']
+  pieces.forEach((piece, i) => {
+    lines.push(`file '${piece.path.replace(/'/g, `'\\''`)}'`)
+    if (i < pieces.length - 1 && overlap > 0) lines.push(`outpoint ${round(piece.seconds - overlap)}`)
+  })
+  begin()
+  args.push('-f', 'concat', '-safe', '0', '-i', list)
+  index = 1
+  let videoLabel = '0:v'
+  let audioLabel = '0:a'
+  const running = pieces.reduce((total, p) => total + p.seconds, 0) - overlap * (pieces.length - 1)
 
   const duration = running
 
@@ -315,10 +366,12 @@ export function buildRenderPlan(inputs: RenderInputs): RenderPlan {
     audioLabel = 'aout'
   }
 
+  // A lone piece with no music and no edge fades has no graph: its streams map straight.
+  const map = (label: string) => label.includes(':') ? label : `[${label}]`
   args.push(
-    '-filter_complex', filters.join(';'),
-    '-map', `[${videoLabel}]`,
-    '-map', `[${audioLabel}]`,
+    ...(filters.length ? ['-filter_complex', filters.join(';')] : []),
+    '-map', map(videoLabel),
+    '-map', map(audioLabel),
     '-c:v', 'libx264',
     '-preset', 'veryfast',
     '-crf', '20',
@@ -337,5 +390,7 @@ export function buildRenderPlan(inputs: RenderInputs): RenderPlan {
     outputPath,
   )
 
-  return { args, duration }
+  steps.push({ args, seconds: duration })
+
+  return { steps, files: [{ path: list, content: `${lines.join('\n')}\n` }], temps: [...pieces.map(p => p.path), list], duration }
 }

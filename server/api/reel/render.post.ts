@@ -179,12 +179,21 @@ export default defineEventHandler(async (event) => {
 
   const job = startJob('render', `render:${name}`, async (report) => {
     report(0, 'Starting the render')
+    // One ffmpeg per piece, then the join: progress is weighed by the seconds each writes.
+    const total = plan.steps.reduce((sum, step) => sum + step.seconds, 0)
+    let done = 0
     try {
-      await run('ffmpeg', plan.args, report, plan.duration)
+      await Promise.all(plan.files.map(file => writeFile(file.path, file.content)))
+      for (const [i, step] of plan.steps.entries()) {
+        const label = i < plan.steps.length - 1 ? `Rendering piece ${i + 1} of ${plan.steps.length - 1}` : 'Joining the film'
+        report(done / total, label)
+        await run('ffmpeg', step.args, (p, m) => report(p === null ? null : (done + p * step.seconds) / total, m === 'Rendering' ? label : m), step.seconds)
+        done += step.seconds
+      }
       await rename(partPath, outputPath)
     }
     finally {
-      await rm(partPath, { force: true })
+      await Promise.all([partPath, ...plan.temps].map(path => rm(path, { force: true })))
     }
     return { name, duration: plan.duration }
   })
