@@ -1,5 +1,7 @@
-import { join } from 'node:path'
-import { CACHE_DIR } from './reel'
+import { readFile, rm } from 'node:fs/promises'
+import { dirname, join, resolve, sep } from 'node:path'
+import { PUBLISH_DIR } from './publish'
+import { CACHE_DIR, OUT_DIR } from './reel'
 
 /**
  * One folder per video to upload: the video named after its title (YouTube
@@ -21,3 +23,18 @@ export function uploadFolder(matchIdRaw: string | undefined, kindRaw: string | u
 
 /** A file name from a title: no slashes or control characters, short enough for any filesystem. */
 export const fileStem = (title: string) => title.replace(/[/\\\0-\x1F]/g, '-').trim().slice(0, 150) || 'video'
+
+/**
+ * The video is on YouTube: delete its upload folder and the render it was
+ * linked from (the hard link alone frees nothing). Only a render inside our
+ * own render dirs is ever removed. `keepNote` leaves the note's video id for
+ * the pipeline to link by.
+ */
+export async function clearUpload(dir: string, note: string, keepNote = false) {
+  const source = await readFile(note, 'utf8').then((t: string) => resolve(String(JSON.parse(t).source ?? ''))).catch(() => null)
+  await rm(dir, { recursive: true, force: true })
+  if (!keepNote) await rm(note, { force: true })
+  const ours = source && [OUT_DIR, PUBLISH_DIR].some(root => resolve(dirname(source)) === resolve(root) || resolve(dirname(source)).startsWith(resolve(root) + sep))
+  if (ours) await rm(source, { force: true })
+  return { removed: dir, render: ours ? source : null }
+}

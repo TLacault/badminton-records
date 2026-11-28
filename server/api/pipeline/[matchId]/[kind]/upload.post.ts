@@ -3,7 +3,7 @@ import { join } from 'node:path'
 import { requireAdmin } from '../../../../utils/auth'
 import { youtubeAuth } from '../../../../utils/channelImport'
 import { probe, startJob } from '../../../../utils/reel'
-import { uploadFolder } from '../../../../utils/uploadFolder'
+import { clearUpload, uploadFolder } from '../../../../utils/uploadFolder'
 import { setThumbnail, uploadVideo } from '../../../../utils/youtube'
 
 /**
@@ -43,6 +43,9 @@ export default defineEventHandler(async (event) => {
       report(1, 'Setting the thumbnail')
       thumbnail = await setThumbnail(auth.token, videoId, await readFile(join(dir, 'thumbnail.jpg'))).then(() => null, (e: Error) => e.message)
     }
+    // Up with its thumbnail: the folder and render go (the pipeline's cleanup
+    // waits for this job). A refused thumbnail keeps them, to set it by hand.
+    if (!thumbnail) await clearUpload(dir, note, true)
     return { videoId, thumbnail }
   })
   await writeFile(note, JSON.stringify({ ...(await readNote()), uploadJob: job.id }))
