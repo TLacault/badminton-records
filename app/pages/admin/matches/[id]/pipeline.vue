@@ -66,8 +66,59 @@ const STORAGE_KEY = `ust-pipeline-v2:${matchId}`
 const state = ref<{ height: Height, steps: Partial<Record<StepId, StepState>> }>({ height: 2160, steps: {} })
 const step = (id: StepId): StepState => state.value.steps[id] ?? { status: 'todo' }
 function set(id: StepId, next: StepState) {
+  const was = state.value.steps[id]?.status
+  if (next.status === 'running' && was !== 'running') runningSince.set(id, Date.now())
+  // How long it took, at this quality: the estimate for next time.
+  if (next.status === 'done' && was === 'running' && runningSince.has(id)) {
+    took.value = { ...took.value, [`${id}@${state.value.height}`]: Date.now() - runningSince.get(id)! }
+    localStorage.setItem(TOOK_KEY, JSON.stringify(took.value))
+  }
+  if (next.status !== 'running') runningSince.delete(id)
   state.value.steps = { ...state.value.steps, [id]: next }
 }
+
+// ── Time left ───────────────────────────────────────────────────────────────
+
+const TOOK_KEY = 'ust-pipeline-took-v1'
+/** Last duration of each step, per quality ("hl-render@2160"), on this machine. */
+const took = ref<Record<string, number>>({})
+const runningSince = new Map<StepId, number>()
+/** First progress reading of each job in flight, to measure its pace from. */
+const firstSeen = new Map<StepId, { at: number, p: number }>()
+const now = ref(Date.now())
+const inFlight = (id: StepId) => step(id).status === 'running' || (!!liveFor(id) && liveFor(id)!.state === 'running')
+
+function trackPace() {
+  now.value = Date.now()
+  for (const s of STEPS) {
+    if (!inFlight(s.id)) {
+      firstSeen.delete(s.id)
+      continue
+    }
+    const p = progressOf(s.id)
+    const first = firstSeen.get(s.id)
+    if (!first || p < first.p) firstSeen.set(s.id, { at: now.value, p })
+  }
+}
+
+/** Running: from its pace (or last time's duration, less what has gone). To do: last time's duration. */
+function leftOf(id: StepId): number | null {
+  const last = took.value[`${id}@${state.value.height}`] ?? null
+  if (inFlight(id)) {
+    const first = firstSeen.get(id)
+    const paced = first ? timeLeft(first, now.value, progressOf(id)) : null
+    if (paced !== null) return paced
+    return last === null ? null : Math.max(0, last - (now.value - (runningSince.get(id) ?? now.value)))
+  }
+  return step(id).status === 'done' || byId[id].human ? null : last
+}
+
+/** Everything the chain still has to do on its own (tagging is Tim's, not counted). */
+const overallLeft = computed(() => {
+  const left = STEPS.filter(s => step(s.id).status !== 'done' && !s.human).map(s => leftOf(s.id))
+  const known = left.filter((ms): ms is number => ms !== null)
+  return known.length ? { ms: known.reduce((a, b) => a + b, 0), partial: known.length < left.length } : null
+})
 
 // ── Runner ──────────────────────────────────────────────────────────────────
 
@@ -336,9 +387,11 @@ onMounted(() => {
   syncFacts()
   // Renders land in localStorage from any page or tab; the DB moves when Tim tags or links.
   let ticks = 0
+  took.value = JSON.parse(localStorage.getItem(TOOK_KEY) ?? '{}')
   const timer = setInterval(async () => {
     loadKits()
     syncFacts()
+    trackPace()
     // Uploads are looked for every minute even while the chain is paused: they are Tim's to do whenever.
     if (++ticks % 20 || active.value) return
     for (const s of STEPS) {
@@ -507,6 +560,8 @@ function progressOf(id: StepId) {
   if (st === 'done') return 1
   if (st !== 'running') return 0
   if (id === 'download') return source.progress.value ?? 0
+  const up = byId[id].upload ? uploads.value[byId[id].upload!] : null
+  if (up?.state === 'running') return up.progress
   return tool.value?.progress ?? 0
 }
 
@@ -708,7 +763,7 @@ const TONE = {
 
 <template>
   <div v-if="match">
-    <AdminToolHeader :icon="Workflow" :title="match.youtube_title || match.title" :subtitle="`Pipeline · ${doneCount} of ${STEPS.length} steps done${turns ? ` · ${turns} need${turns > 1 ? '' : 's'} you` : ''}`">
+    <AdminToolHeader :icon="Workflow" :title="match.youtube_title || match.title" :subtitle="`Pipeline · ${doneCount} of ${STEPS.length} steps done${turns ? ` · ${turns} need${turns > 1 ? '' : 's'} you` : ''}${overallLeft ? ` · ~${formatTimeLeft(overallLeft.ms)}${overallLeft.partial ? '+' : ''} left` : ''}`">
       <template #actions>
         <span v-if="pullNote" class="text-xs text-ink-subtle" role="status">{{ pullNote }}</span>
         <button type="button" class="btn btn-sm btn-ghost" :disabled="pulling" @click="pullFromYouTube">
@@ -794,7 +849,8 @@ const TONE = {
                 <p class="text-sm font-medium leading-tight">{{ byId[id].label }}</p>
                 <p class="truncate text-[0.6875rem] leading-tight" :class="step(id).status === 'error' ? 'text-accent' : 'text-ink-subtle'" :title="detailOf(id)">{{ detailOf(id) }}</p>
               </div>
-              <span v-if="step(id).status === 'running' || (liveFor(id) && liveFor(id)!.state !== 'error')" class="font-mono text-xs tabular-nums">{{ Math.round(progressOf(id) * 100) }}%</span>
+              <span v-if="step(id).status === 'running' || (liveFor(id) && liveFor(id)!.state !== 'error')" class="font-mono text-xs tabular-nums">{{ Math.round(progressOf(id) * 100) }}%<template v-if="leftOf(id) !== null"> · {{ formatTimeLeft(leftOf(id)!) }}</template></span>
+              <span v-else-if="step(id).status !== 'done' && leftOf(id) !== null" class="font-mono text-xs tabular-nums text-ink-subtle" title="How long it took last time at this quality">~{{ formatTimeLeft(leftOf(id)!) }}</span>
               <button
                 v-else-if="!active && (step(id).status === 'done' || step(id).status === 'error')"
                 type="button"
