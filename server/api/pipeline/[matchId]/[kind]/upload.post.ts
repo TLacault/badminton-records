@@ -2,7 +2,7 @@ import { readdir, readFile, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { requireAdmin } from '../../../../utils/auth'
 import { youtubeAuth } from '../../../../utils/channelImport'
-import { startJob } from '../../../../utils/reel'
+import { probe, startJob } from '../../../../utils/reel'
 import { uploadFolder } from '../../../../utils/uploadFolder'
 import { setThumbnail, uploadVideo } from '../../../../utils/youtube'
 
@@ -27,6 +27,9 @@ export default defineEventHandler(async (event) => {
   const files = await readdir(dir).catch(() => [] as string[])
   const video = files.find((f: string) => f.endsWith('.mp4'))
   if (!video) throw createError({ statusCode: 404, statusMessage: 'Nothing to upload: render it first' })
+  // A truncated render makes YouTube abandon processing after the whole upload: check it first.
+  const facts = await probe(join(dir, video)).catch(() => null)
+  if (!facts?.duration) throw createError({ statusCode: 422, statusMessage: 'The rendered file is incomplete or unreadable: redo the render' })
   const auth = await youtubeAuth(event)
   if (!('token' in auth)) throw createError({ statusCode: 501, statusMessage: 'Uploading needs YouTube OAuth: YOUTUBE_CLIENT_ID/SECRET/REFRESH_TOKEN are missing from this server (pnpm dev:hosted reads .env.hosted), restart it after adding them' })
 

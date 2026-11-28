@@ -41,6 +41,8 @@ export interface ChannelVideo {
   durationSeconds: number | null
   /** public | unlisted | private; null until videos.list has been read. */
   privacy: string | null
+  /** uploaded | processed | failed | rejected | deleted; null until videos.list has been read. */
+  uploadStatus?: string | null
 }
 
 interface PlaylistItemsResponse {
@@ -59,7 +61,7 @@ interface VideosResponse {
   items: Array<{
     id: string
     contentDetails: { duration: string }
-    status?: { privacyStatus?: string }
+    status?: { privacyStatus?: string, uploadStatus?: string }
     snippet?: { title?: string, thumbnails?: Record<string, { url: string, width: number }> }
   }>
 }
@@ -171,6 +173,7 @@ export async function attachDetails(videos: ChannelVideo[], auth: YouTubeAuth) {
       v.thumbnailUrl = bestThumbnail(item.snippet?.thumbnails) ?? v.thumbnailUrl
       v.title = item.snippet?.title ?? v.title
       v.privacy = item.status?.privacyStatus ?? null
+      v.uploadStatus = item.status?.uploadStatus ?? null
     }
   }
   return videos
@@ -208,10 +211,11 @@ export async function uploadVideo(
   file: string,
   meta: UploadMeta,
   report: (progress: number, message: string) => void,
+  endpoint = UPLOAD,
 ): Promise<string> {
   const { open, stat } = await import('node:fs/promises')
   const size = (await stat(file)).size
-  const start = await fetch(`${UPLOAD}/videos?uploadType=resumable&part=snippet,status`, {
+  const start = await fetch(`${endpoint}/videos?uploadType=resumable&part=snippet,status`, {
     method: 'POST',
     headers: {
       'Authorization': `Bearer ${token}`,

@@ -14,8 +14,6 @@ export interface RenderNote {
   kind: KitKind
   title: string
   description: string
-  /** Small thumbnail for the pipeline's dock. */
-  preview: string | null
   /** Set when the upload folder could not be written. */
   folderError?: string
   at: number
@@ -24,11 +22,9 @@ export interface RenderNote {
 const key = (matchId: string, kind: KitKind) => `ust-pipeline-kit-v1:${matchId}:${kind}`
 
 export async function saveKit(matchId: string, kit: { kind: KitKind, title: string, description: string, thumb: ThumbnailSpec, out?: string }) {
-  let preview: string | null = null
   let folderError: string | undefined
   try {
     const files = await thumbnailFiles(kit.thumb)
-    preview = files.preview
     const form = new FormData()
     form.set('title', kit.title)
     form.set('description', kit.description)
@@ -39,7 +35,7 @@ export async function saveKit(matchId: string, kit: { kind: KitKind, title: stri
   catch (cause) {
     folderError = (cause as { data?: { statusMessage?: string } })?.data?.statusMessage ?? (cause instanceof Error ? cause.message : String(cause))
   }
-  const note: RenderNote = { kind: kit.kind, title: kit.title, description: kit.description, preview, folderError, at: Date.now() }
+  const note: RenderNote = { kind: kit.kind, title: kit.title, description: kit.description, folderError, at: Date.now() }
   try {
     localStorage.setItem(key(matchId, kit.kind), JSON.stringify(note))
   }

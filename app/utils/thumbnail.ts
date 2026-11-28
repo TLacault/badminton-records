@@ -311,23 +311,20 @@ export async function renderThumbnail(canvas: HTMLCanvasElement, spec: Thumbnail
   }
 }
 
-/** The upload's thumbnail as a JPEG (YouTube caps it at 2 MB) and a small preview as a data URL. */
+/**
+ * The thumbnail at full resolution (2560×1440, or the 1080×1920 Short cover)
+ * as a JPEG: the best quality that stays under YouTube's 2 MB limit.
+ */
 export async function thumbnailFiles(spec: ThumbnailSpec) {
   const full = document.createElement('canvas')
   full.width = spec.vertical ? VTHUMB_W : THUMB_W
   full.height = spec.vertical ? VTHUMB_H : THUMB_H
   await renderThumbnail(full, spec)
-  const scaled = (width: number) => {
-    const out = document.createElement('canvas')
-    out.width = width
-    out.height = Math.round((width * full.height) / full.width)
-    const ctx = out.getContext('2d')!
-    ctx.imageSmoothingQuality = 'high'
-    ctx.drawImage(full, 0, 0, out.width, out.height)
-    return out
+  const encode = (quality: number) => new Promise<Blob>((resolve, reject) => full.toBlob(b => (b ? resolve(b) : reject(new Error('JPEG export failed'))), 'image/jpeg', quality))
+  let jpeg = await encode(0.95)
+  for (const quality of [0.9, 0.85, 0.8, 0.7]) {
+    if (jpeg.size <= 2 * 1024 * 1024) break
+    jpeg = await encode(quality)
   }
-  const big = scaled(spec.vertical ? VTHUMB_W : 1280)
-  const jpeg = await new Promise<Blob>((resolve, reject) => big.toBlob(b => (b ? resolve(b) : reject(new Error('JPEG export failed'))), 'image/jpeg', 0.9))
-  const preview = scaled(spec.vertical ? 216 : 384).toDataURL('image/jpeg', 0.8)
-  return { jpeg, preview }
+  return { jpeg }
 }

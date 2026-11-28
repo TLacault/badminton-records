@@ -1,6 +1,6 @@
 import type { BoardState } from '~~/shared/publish'
 import type { ReelBrand, ReelProject } from '~~/shared/reel'
-import { writeFile } from 'node:fs/promises'
+import { rename, rm, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { activeClips, emptyProject, GRADES, ORIENTATIONS, showsScoreboard, SPEEDS, TRANSITIONS } from '~~/shared/reel'
 import { hasHyperframes, reelBrand, sanitiseBrand, scoreboardStills } from '../../utils/publish'
@@ -138,6 +138,7 @@ export default defineEventHandler(async (event) => {
   // twice is a download, not a re-render.
   const name = renderName({ project, brand, boards, source: source.duration, music: musicFacts?.duration ?? null })
   const outputPath = join(OUT_DIR, `${name}.mp4`)
+  const partPath = join(OUT_DIR, `${name}.part.mp4`)
 
   // The full video's scoreboard on every shot, when "print the score" is on.
   let scoreLists: (string | null)[] = []
@@ -166,7 +167,10 @@ export default defineEventHandler(async (event) => {
     frame: brand?.frame ?? null,
     frameIn: brand?.frameIn ?? null,
     scoreLists,
-    outputPath,
+    // ffmpeg writes beside the final name and the file is renamed once it is
+    // complete: the cache below takes any file at outputPath as a finished
+    // render, and a render cut off mid-way (server restart) must not be one.
+    outputPath: partPath,
   })
 
   if (await exists(outputPath)) {
@@ -175,7 +179,13 @@ export default defineEventHandler(async (event) => {
 
   const job = startJob('render', `render:${name}`, async (report) => {
     report(0, 'Starting the render')
-    await run('ffmpeg', plan.args, report, plan.duration)
+    try {
+      await run('ffmpeg', plan.args, report, plan.duration)
+      await rename(partPath, outputPath)
+    }
+    finally {
+      await rm(partPath, { force: true })
+    }
     return { name, duration: plan.duration }
   })
 

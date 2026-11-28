@@ -39,14 +39,17 @@ export async function importChannel(opts: {
 
   let channelId: string
   let videos: Awaited<ReturnType<typeof listPlaylistVideos>>
+  let failed: string[] = []
   try {
     const auth = await youtubeAuth(opts.event)
     const channel = await resolveUploadsPlaylist(youtubeChannelHandle, auth)
     channelId = channel.channelId
     videos = await listPlaylistVideos(channel.uploadsPlaylistId, auth)
     await attachDetails(videos, auth)
-    // Private uploads (drafts, still processing) are not ready to show.
-    videos = videos.filter(v => v.privacy !== 'private' || include.includes(v.videoId))
+    // Private uploads (drafts, still processing) are not ready to show; one YouTube
+    // could not process (or rejected) never will be.
+    failed = videos.filter(v => ['failed', 'rejected', 'deleted'].includes(v.uploadStatus ?? '')).map(v => v.videoId)
+    videos = videos.filter(v => !failed.includes(v.videoId) && (v.privacy !== 'private' || include.includes(v.videoId)))
   }
   catch (cause) {
     // Quota exhaustion and a bad key both surface here; pass the reason through.
@@ -125,5 +128,6 @@ export async function importChannel(opts: {
     imported: fresh.length,
     skipped: videos.length - fresh.length,
     refreshed: stale.length,
+    failed,
   }
 }

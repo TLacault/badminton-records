@@ -432,8 +432,9 @@ const FIELDSET = 'relative rounded-2xl p-5 glass focus-within:z-10 sm:p-6'
           <input v-model="form.played_on" data-testid="m-date" type="date" class="field mt-2 tabular-nums">
         </label>
         <label class="block">
-          <span class="label">Venue</span>
-          <input v-model="form.venue" placeholder="Talence" class="field mt-2">
+          <!-- Talence is the default, not a choice: greyed until changed, so an away match is not left at home. -->
+          <span class="label flex items-center justify-between">Venue <span v-if="form.venue === 'Talence'" class="normal-case tracking-normal text-ink-subtle">default, change it if away</span></span>
+          <input v-model="form.venue" placeholder="Talence" class="field mt-2" :class="form.venue === 'Talence' ? 'italic text-ink-subtle' : ''">
         </label>
         <label class="block md:col-span-2">
           <span class="label">YouTube video ID</span>

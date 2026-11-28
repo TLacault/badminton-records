@@ -153,7 +153,10 @@ function importChannel() {
 async function uploaded(kind: KitKind) {
   // Uploaded from here: the video id is known, and it comes in even while YouTube keeps it private.
   const note = await readNote(kind)
-  if (note.videoId) await $fetch<unknown>('/api/youtube/import' as string, { method: 'POST', body: { include: [note.videoId] } })
+  if (note.videoId) {
+    const result = await $fetch<{ failed?: string[] }>('/api/youtube/import' as string, { method: 'POST', body: { include: [note.videoId] } })
+    if (result.failed?.includes(note.videoId)) throw new Error('YouTube could not process the upload: delete it in Studio, redo the render and upload again')
+  }
   else await importChannel()
   const kit = kits.value[kind]
   if (kit || note.videoId) {
@@ -332,7 +335,12 @@ onMounted(() => {
     if (++ticks % 20 || active.value) return
     for (const s of STEPS) {
       if (!s.upload || step(s.id).status !== 'todo' || !ready(s) || !kits.value[s.upload]) continue
-      if (await uploaded(s.upload).catch(() => false)) set(s.id, { status: 'done', since: step(s.id).since })
+      try {
+        if (await uploaded(s.upload)) set(s.id, { status: 'done', since: step(s.id).since })
+      }
+      catch (cause) {
+        set(s.id, { status: 'error', message: errorText(cause) })
+      }
     }
   }, 3000)
   const onFocus = () => Promise.all([refreshMatch(), refreshLinked(), refreshCaps()]).then(syncFacts)
@@ -401,8 +409,8 @@ const OPEN: Partial<Record<StepId, { to: string, label: string }>> = {
 function picture(d: Dock) {
   if (!d.kind) return { src: match.value?.youtube_thumbnail_url ?? null, to: `/admin/matches/${matchId}` }
   const v = linkedOf(d.kind)
-  // On YouTube: its thumbnail; rendered: the one it went into the folder with; else drawn from the setup.
-  return { src: v?.youtube_thumbnail_url ?? kits.value[d.kind]?.preview ?? previews.value[d.kind] ?? null, to: v ? `/admin/matches/${v.id}` : null }
+  // On YouTube: its thumbnail; else drawn from the setup at full resolution, as it will go up.
+  return { src: v?.youtube_thumbnail_url ?? previews.value[d.kind] ?? null, to: v ? `/admin/matches/${v.id}` : null }
 }
 
 // ── Thumbnails from the setup, before anything is rendered ──────────────────
@@ -447,8 +455,9 @@ async function drawPreviews() {
   drawn = key
   const next: Partial<Record<KitKind, string>> = {}
   for (const [kind, spec] of Object.entries(specs) as [KitKind, ThumbnailSpec][]) {
-    next[kind] = await thumbnailFiles(spec).then(f => f.preview, () => undefined)
+    next[kind] = await thumbnailFiles(spec).then(f => URL.createObjectURL(f.jpeg), () => undefined)
   }
+  Object.values(previews.value).forEach(u => u && URL.revokeObjectURL(u))
   previews.value = next
 }
 onMounted(() => {
@@ -562,7 +571,12 @@ async function followUpload(kind: KitKind, jobId: string) {
     uploads.value = { ...uploads.value, [kind]: { state: 'done', progress: 1, message: thumb ? `Uploaded; thumbnail refused: ${thumb}` : 'Uploaded, linking it' } }
     // Link it now rather than at the next minute's check.
     const id = STEPS.find(s => s.upload === kind)!.id
-    if (await uploaded(kind).catch(() => false)) set(id, { status: 'done', since: step(id).since })
+    try {
+      if (await uploaded(kind)) set(id, { status: 'done', since: step(id).since })
+    }
+    catch (cause) {
+      set(id, { status: 'error', message: errorText(cause) })
+    }
     wakeAll()
     return
   }
