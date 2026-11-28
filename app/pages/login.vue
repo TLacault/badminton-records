@@ -31,6 +31,11 @@ async function submit() {
       emailRef.value?.focus()
       return
     }
+    // The module fills the user from onAuthStateChange → getClaims(), which
+    // lands after this line: navigating now hit the admin guard with no user
+    // and bounced back here (the "click Sign in twice" bug). Fill it first.
+    const { data: claims } = await client.auth.getClaims()
+    useSupabaseUser().value = claims?.claims ?? null
     const { refresh } = useCurrentProfile()
     await refresh()
     await navigateTo((route.query.redirect as string) || '/admin')
