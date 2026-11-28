@@ -342,9 +342,18 @@ onMounted(() => {
     // Uploads are looked for every minute even while the chain is paused: they are Tim's to do whenever.
     if (++ticks % 20 || active.value) return
     for (const s of STEPS) {
-      if (!s.upload || step(s.id).status !== 'todo' || !ready(s) || !kits.value[s.upload]) continue
+      const st = step(s.id)
+      if (!s.upload || (st.status !== 'todo' && st.status !== 'error')) continue
+      // A failed look (expired session, dev server restarting) is retried every
+      // minute rather than left on the dock; with no render to look for, there is
+      // nothing to have failed.
+      if (!ready(s) || !kits.value[s.upload]) {
+        if (st.status === 'error') set(s.id, { status: 'todo', since: st.since })
+        continue
+      }
       try {
-        if (await uploaded(s.upload)) set(s.id, { status: 'done', since: step(s.id).since })
+        if (await uploaded(s.upload)) set(s.id, { status: 'done', since: st.since })
+        else if (st.status === 'error') set(s.id, { status: 'todo', since: st.since })
       }
       catch (cause) {
         set(s.id, { status: 'error', message: errorText(cause) })
