@@ -300,7 +300,7 @@ defineExpose({
     <div
       data-testid="reel-stage"
       class="relative mx-auto max-w-full overflow-hidden rounded-2xl border border-line bg-black"
-      :class="portrait ? 'aspect-[9/16] h-[min(78vh,56rem)]' : 'aspect-video w-full'"
+      :class="portrait ? 'aspect-[9/16] h-[min(78vh,calc(100vh-15rem),56rem)]' : 'aspect-video w-full'"
     >
       <video
         v-if="frameUrl"

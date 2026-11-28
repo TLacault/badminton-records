@@ -11,6 +11,8 @@ export const TRANSITION_SECONDS = 2
 export const SCORE_DELAY_SECONDS = 0.4
 /** A set end with no tagged break: the sting waits for the celebration. */
 export const SET_STING_DELAY_SECONDS = 1.5
+/** With no trim out, the film ends this long after the last point lands (not on the walk-off). */
+export const END_TAIL_SECONDS = 3
 
 export interface Transition {
   /** Output seconds the sting starts (body time, before the intro). */
@@ -148,7 +150,9 @@ export function buildEdit(input: {
   }))
 
   const from = Math.max(0, settings.trimIn ?? 0)
-  const to = Math.min(input.sourceDuration, settings.trimOut ?? input.sourceDuration)
+  const lastPoint = Math.max(...derived.rallyStates.map(r => shift(r.endsAtSeconds)))
+  const end = Number.isFinite(lastPoint) ? lastPoint + END_TAIL_SECONDS : input.sourceDuration
+  const to = Math.min(input.sourceDuration, settings.trimOut ?? end)
   const cut = shifted.filter(b => !settings.keepBreaks.includes(b.idx))
   const segments = to > from ? withoutBreaks({ from, to }, cut).filter(s => s.to - s.from > 0.05) : []
   const bodyDuration = segments.reduce((n, s) => n + s.to - s.from, 0)

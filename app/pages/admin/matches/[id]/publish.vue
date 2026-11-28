@@ -431,7 +431,7 @@ const heights = [null, 2160, 1440, 1080, 720] as const
               </button>
             </div>
             <p class="mt-1 font-mono text-xs text-ink-subtle">
-              {{ fmt(settings.trimIn ?? 0) }} → {{ fmt(settings.trimOut ?? sourceDuration) }}
+              {{ fmt(settings.trimIn ?? 0) }} → {{ fmt(plan?.segments.at(-1)?.to ?? settings.trimOut ?? sourceDuration) }}
             </p>
           </div>
 

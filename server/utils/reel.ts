@@ -1,5 +1,7 @@
 import type { ReelCapabilities } from '~~/shared/reel'
 import type { MediaFacts } from './reelFfmpeg'
+import type { ChildProcess } from 'node:child_process'
+import { AsyncLocalStorage } from 'node:async_hooks'
 import { execFile, spawn } from 'node:child_process'
 import { createHash, randomUUID } from 'node:crypto'
 import { mkdir, readdir, readFile, stat, unlink } from 'node:fs/promises'
@@ -182,11 +184,30 @@ export interface Job {
   result: Record<string, unknown> | null
   startedAt: number
   finishedAt: number | null
+  /** Its tools are frozen (SIGSTOP) until resumed. */
+  paused: boolean
 }
 
 const jobs = new Map<string, Job>()
 /** One job per thing: asking twice for the same download joins the first. */
 const byKey = new Map<string, string>()
+/** The job whose work is running, so `run` knows whose tool it starts. */
+const currentJob = new AsyncLocalStorage<Job>()
+/** The tools each job has running now, to pause and resume. */
+const tools = new Map<string, Set<ChildProcess>>()
+
+/**
+ * Freezes or thaws a job's running tools in place: ffmpeg stops mid-frame and
+ * carries on from there, nothing is lost or redone. A tool the job starts
+ * while paused starts frozen.
+ */
+export function pauseJob(id: string, paused: boolean): Job | null {
+  const job = jobs.get(id)
+  if (!job || job.state !== 'running') return job ?? null
+  job.paused = paused
+  for (const child of tools.get(id) ?? []) child.kill(paused ? 'SIGSTOP' : 'SIGCONT')
+  return job
+}
 
 export function getJob(id: string): Job | null {
   return jobs.get(id) ?? null
@@ -198,6 +219,7 @@ function sweep() {
   for (const [id, job] of jobs) {
     if (job.finishedAt && job.finishedAt < cutoff) {
       jobs.delete(id)
+      tools.delete(id)
       for (const [key, value] of byKey) if (value === id) byKey.delete(key)
     }
   }
@@ -235,14 +257,15 @@ export function startJob(
     result: null,
     startedAt: Date.now(),
     finishedAt: null,
+    paused: false,
   }
   jobs.set(job.id, job)
   byKey.set(key, job.id)
 
-  work((progress, message) => {
+  currentJob.run(job, () => work((progress, message) => {
     job.progress = progress
     if (message) job.message = message
-  })
+  }))
     .then((result) => {
       job.state = 'done'
       job.progress = 1
@@ -273,6 +296,13 @@ export function run(
 ): Promise<void> {
   return new Promise((resolve, reject) => {
     const child = spawn(binary, args, { stdio: ['ignore', 'pipe', 'pipe'] })
+    const job = currentJob.getStore()
+    if (job) {
+      if (!tools.has(job.id)) tools.set(job.id, new Set())
+      tools.get(job.id)!.add(child)
+      if (job.paused) child.kill('SIGSTOP')
+      child.on('close', () => tools.get(job.id)?.delete(child))
+    }
     let tail = ''
 
     const read = (chunk: Buffer) => {

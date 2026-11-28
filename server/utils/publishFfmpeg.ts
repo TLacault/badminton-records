@@ -1,4 +1,5 @@
 import type { CropRect } from '~~/shared/publish'
+import { TRANSITION_SECONDS } from '~~/shared/publish'
 
 /**
  * ffmpeg argument builders for the channel render. Pure: every function takes
@@ -6,7 +7,9 @@ import type { CropRect } from '~~/shared/publish'
  *
  * The film is three pieces encoded identically (intro, body, outro) and then
  * joined with the concat demuxer, so the 30–60 min body is encoded once and
- * never re-encoded for the join.
+ * never re-encoded for the join. The body itself is encoded in pieces of about
+ * two minutes (bodyWindows), each kept on disk once done, so a render stopped
+ * by a crash picks up at the piece it was on.
  */
 
 export interface Frame {
@@ -104,7 +107,9 @@ export function bodyArgs(opts: {
   const { source, segments, frame } = opts
   if (!segments.length) throw new Error('Nothing left to render: the trim and cuts remove the whole match')
 
-  const inputs = ['-i', source.path]
+  // Seek to the first kept second instead of decoding the match up to it.
+  const seek = Math.min(...segments.map(s => s.from))
+  const inputs = [...(seek > 0 ? ['-ss', String(n(seek))] : []), '-i', source.path]
   let next = 1
   const audioIn = source.hasAudio ? '0:a' : `${next}:a`
   if (!source.hasAudio) {
@@ -122,8 +127,8 @@ export function bodyArgs(opts: {
 
   const f: string[] = []
   segments.forEach((s, i) => {
-    f.push(`[0:v]trim=start=${n(s.from)}:end=${n(s.to)},setpts=PTS-STARTPTS[v${i}]`)
-    f.push(`[${audioIn}]atrim=start=${n(s.from)}:end=${n(s.to)},asetpts=PTS-STARTPTS[a${i}]`)
+    f.push(`[0:v]trim=start=${n(s.from - seek)}:end=${n(s.to - seek)},setpts=PTS-STARTPTS[v${i}]`)
+    f.push(`[${audioIn}]atrim=start=${n(s.from - seek)}:end=${n(s.to - seek)},asetpts=PTS-STARTPTS[a${i}]`)
   })
   f.push(`${segments.map((_, i) => `[v${i}][a${i}]`).join('')}concat=n=${segments.length}:v=1:a=1[vc][ac]`)
   f.push(`[vc]${frameFilter(opts.crop, frame)}[base]`)
@@ -162,6 +167,60 @@ export function bodyArgs(opts: {
     ...encodeArgs(frame, opts.enc),
     opts.out,
   ]
+}
+
+export interface Window { from: number, to: number }
+
+/** Body pieces aim for this long: little lost to a crash, few joins. */
+export const PIECE_SECONDS = 120
+/** A sting and the whoosh under it are never split across two pieces. */
+const STING_GUARD = TRANSITION_SECONDS + 1
+
+/**
+ * The body cut into pieces of about PIECE_SECONDS (output time), each edge on
+ * a frame and clear of every sting. The last piece takes any short remainder.
+ */
+export function bodyWindows(duration: number, stings: readonly number[], fps: string, target = PIECE_SECONDS): Window[] {
+  const [num, den] = fps.split('/').map(Number)
+  const frame = (den || 1) / (num || 30)
+  const edges = [0]
+  let t = target
+  while (t < duration - target / 4) {
+    const sting = stings.find(a => t > a - 0.5 && t < a + STING_GUARD)
+    if (sting !== undefined) {
+      t = sting + STING_GUARD
+      continue
+    }
+    const edge = Math.round(t / frame) * frame
+    if (edge > edges.at(-1)!) edges.push(edge)
+    t = edge + target
+  }
+  edges.push(duration)
+  return edges.slice(1).map((to, i) => ({ from: edges[i]!, to }))
+}
+
+/** The source spans that play during output window `w` of the body. */
+export function segmentsIn(segments: readonly Window[], w: Window): Window[] {
+  const out: Window[] = []
+  let at = 0
+  for (const s of segments) {
+    const a = Math.max(w.from, at)
+    const b = Math.min(w.to, at + s.to - s.from)
+    if (b - a > 1e-3) out.push({ from: s.from + a - at, to: s.from + b - at })
+    at += s.to - s.from
+  }
+  return out
+}
+
+/** The scoreboard stills shown during `w`, each held its time inside it; the first board covers anything before it. */
+export function stillsIn(stills: readonly { path: string, from: number }[], w: Window): { path: string, seconds: number }[] {
+  const out: { path: string, seconds: number }[] = []
+  stills.forEach((s, i) => {
+    const a = Math.max(i === 0 ? -Infinity : s.from, w.from)
+    const b = Math.min(stills[i + 1]?.from ?? Infinity, w.to)
+    if (b - a > 1e-3) out.push({ path: s.path, seconds: b - a })
+  })
+  return out
 }
 
 /** The outro: starred rallies slowed and darkened, the overlay on top, sound design under. */

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { bodyArgs, frameFilter, outputFrame, stillsList } from './publishFfmpeg'
+import { bodyArgs, bodyWindows, frameFilter, outputFrame, segmentsIn, stillsIn, stillsList } from './publishFfmpeg'
 
 const SRC = { path: '/src.mp4', width: 3840, height: 2160, fps: '60/1', duration: 600, hasAudio: true }
 
@@ -43,5 +43,34 @@ describe('publishFfmpeg', () => {
 
   it('refuses an edit with nothing left', () => {
     expect(() => bodyArgs({ source: SRC, segments: [], crop: null, frame: { width: 1, height: 1, fps: '30/1' }, scoreList: null, transitions: [], whoosh: '', enc: { draft: true }, out: '' })).toThrow(/Nothing left/)
+  })
+
+  it('seeks to the first kept second and trims from there', () => {
+    const args = bodyArgs({ source: SRC, segments: [{ from: 300, to: 330 }], crop: null, frame: { width: 1920, height: 1080, fps: '60/1' }, scoreList: null, transitions: [], whoosh: '/w.wav', enc: { draft: true }, out: '/o.mp4' })
+    expect(args.slice(args.indexOf('-ss'), args.indexOf('-ss') + 4)).toEqual(['-ss', '300', '-i', '/src.mp4'])
+    expect(args[args.indexOf('-filter_complex') + 1]).toContain('[0:v]trim=start=0:end=30,')
+  })
+})
+
+describe('body pieces', () => {
+  it('cuts about every two minutes, never inside a sting, the remainder in the last piece', () => {
+    expect(bodyWindows(500, [], '60/1')).toEqual([{ from: 0, to: 120 }, { from: 120, to: 240 }, { from: 240, to: 360 }, { from: 360, to: 500 }])
+    // A sting at 119 → the edge moves past it and its whoosh.
+    const w = bodyWindows(300, [119], '60/1')
+    expect(w[0]!.to).toBe(122)
+    expect(w.at(-1)!.to).toBe(300)
+    expect(bodyWindows(100, [], '60/1')).toEqual([{ from: 0, to: 100 }])
+  })
+
+  it('maps a window back onto the source spans', () => {
+    const segs = [{ from: 0, to: 100 }, { from: 200, to: 300 }]
+    expect(segmentsIn(segs, { from: 90, to: 120 })).toEqual([{ from: 90, to: 100 }, { from: 200, to: 220 }])
+    expect(segmentsIn(segs, { from: 150, to: 200 })).toEqual([{ from: 250, to: 300 }])
+  })
+
+  it('holds each board its time inside the window, the first covering the start', () => {
+    const stills = [{ path: '/a', from: 5 }, { path: '/b', from: 50 }, { path: '/c', from: 150 }]
+    expect(stillsIn(stills, { from: 0, to: 120 })).toEqual([{ path: '/a', seconds: 50 }, { path: '/b', seconds: 70 }])
+    expect(stillsIn(stills, { from: 120, to: 200 })).toEqual([{ path: '/b', seconds: 30 }, { path: '/c', seconds: 50 }])
   })
 })

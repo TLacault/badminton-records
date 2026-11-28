@@ -160,6 +160,15 @@ const live = { match: useLiveRender(matchId, 'match'), highlights: useLiveRender
 const RENDER_KIND: Partial<Record<StepId, KitKind>> = { 'yt-render': 'match', 'hl-render': 'highlights', 'sh-make': 'shorts' }
 const liveFor = (id: StepId) => (RENDER_KIND[id] ? live[RENDER_KIND[id]!].value : null)
 
+/** Freezes or thaws the render where it is; the ledger shows it on its next poll. */
+async function pauseRender(id: StepId, paused: boolean) {
+  const l = liveFor(id)
+  if (!l?.jobId) return
+  await $fetch(`/api/reel/job/${l.jobId}/pause`, { method: 'POST', body: { paused } })
+  l.paused = paused
+  firstSeen.delete(id) // the pace is measured again from the resume
+}
+
 async function renderWith(which: 'youtube' | 'highlights') {
   const kind = which === 'youtube' ? 'match' : 'highlights'
   // Already rendering (started in its tool, or before a reload): follow that one.
@@ -567,6 +576,7 @@ function progressOf(id: StepId) {
 
 function detailOf(id: StepId) {
   const st = step(id)
+  if (liveFor(id)?.paused) return `Paused · ${liveFor(id)!.message}`
   const s = byId[id]
   switch (st.status) {
     case 'error': return st.message ?? 'Failed'
@@ -849,6 +859,17 @@ const TONE = {
                 <p class="text-sm font-medium leading-tight">{{ byId[id].label }}</p>
                 <p class="truncate text-[0.6875rem] leading-tight" :class="step(id).status === 'error' ? 'text-accent' : 'text-ink-subtle'" :title="detailOf(id)">{{ detailOf(id) }}</p>
               </div>
+              <button
+                v-if="liveFor(id)?.state === 'running' && liveFor(id)!.jobId"
+                type="button"
+                class="grid size-7 place-items-center rounded-lg text-ink-subtle transition-colors duration-150 hover:bg-bg-deep hover:text-ink"
+                :title="liveFor(id)!.paused ? 'Resume the render' : 'Pause the render (it stays where it is)'"
+                :aria-label="liveFor(id)!.paused ? 'Resume the render' : 'Pause the render'"
+                @click="pauseRender(id, !liveFor(id)!.paused)"
+              >
+                <Play v-if="liveFor(id)!.paused" :size="13" aria-hidden="true" />
+                <Pause v-else :size="13" aria-hidden="true" />
+              </button>
               <span v-if="step(id).status === 'running' || (liveFor(id) && liveFor(id)!.state !== 'error')" class="font-mono text-xs tabular-nums">{{ Math.round(progressOf(id) * 100) }}%<template v-if="leftOf(id) !== null"> · {{ formatTimeLeft(leftOf(id)!) }}</template></span>
               <span v-else-if="step(id).status !== 'done' && leftOf(id) !== null" class="font-mono text-xs tabular-nums text-ink-subtle" title="How long it took last time at this quality">~{{ formatTimeLeft(leftOf(id)!) }}</span>
               <button
@@ -869,9 +890,9 @@ const TONE = {
             </div>
 
             <!-- Your turn: where to go. -->
-            <a v-if="step(id).status === 'waiting' && OPEN[id] && !liveFor(id)" :href="OPEN[id]!.to" target="_blank" rel="noopener" class="btn btn-sm btn-primary mt-2 w-full">
-              Open the {{ OPEN[id]!.label }} <ExternalLink :size="13" aria-hidden="true" />
-            </a>
+            <NuxtLink v-if="step(id).status === 'waiting' && OPEN[id] && !liveFor(id)" :to="OPEN[id]!.to" class="btn btn-sm btn-primary mt-2 w-full">
+              Open the {{ OPEN[id]!.label }}
+            </NuxtLink>
 
             <!-- Upload: the folder with everything, the text to paste, Studio. -->
             <template v-if="byId[id].upload && kits[byId[id].upload!] && step(id).status !== 'done' && ready(byId[id])">

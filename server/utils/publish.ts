@@ -4,11 +4,11 @@ import { bookendSeconds, FRAME_IN_SECONDS } from '~~/shared/reel'
 import type { SourceFacts } from './publishFfmpeg'
 import { execFile } from 'node:child_process'
 import { createHash } from 'node:crypto'
-import { mkdir, readdir, readFile, rename, rm, writeFile } from 'node:fs/promises'
+import { mkdir, readdir, readFile, rename, rm, unlink, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { promisify } from 'node:util'
 import { INTRO_SECONDS, OUTRO_SECONDS } from '~~/shared/publish'
-import { bodyArgs, introArgs, joinArgs, outputFrame, outroArgs, piecesList, stillsList } from './publishFfmpeg'
+import { bodyArgs, bodyWindows, introArgs, joinArgs, outputFrame, outroArgs, piecesList, segmentsIn, stillsIn, stillsList } from './publishFfmpeg'
 import { CACHE_DIR, exists, run } from './reel'
 
 const exec = promisify(execFile)
@@ -169,8 +169,8 @@ export async function renderPublish(req: RenderRequest, source: SourceFacts, rep
   const pieces: string[] = []
   const { plan } = req
 
-  // --- scoreboard stills, one per distinct board
-  let scoreList: string | null = null
+  // --- scoreboard stills, one per distinct board, from body time
+  let stills: { path: string, from: number }[] = []
   if (plan.scores.length && plan.boards.length) {
     const boards = plan.boards.slice(0, 320)
     const seq = await hyperframes('scoreboard', {
@@ -181,15 +181,7 @@ export async function renderPublish(req: RenderRequest, source: SourceFacts, rep
       states: JSON.stringify(boards),
     }, 'png-sequence', report, ['--fps', '1'])
     const frames = (await readdir(seq)).filter(f => f.endsWith('.png')).sort()
-    const items = plan.scores.map((s, i) => ({
-      path: join(seq, frames[Math.min(s.board, frames.length - 1)]!),
-      // Held until the next picture, so rounding never opens a gap.
-      seconds: (plan.scores[i + 1]?.from ?? plan.bodyDuration) - s.from,
-    }))
-    // The board starts at 0: anything before the first picture shows the first.
-    if (items.length && plan.scores[0]!.from > 0) items[0]!.seconds += plan.scores[0]!.from
-    scoreList = join(work, 'scores.ffconcat')
-    await writeFile(scoreList, stillsList(items))
+    stills = plan.scores.map(s => ({ path: join(seq, frames[Math.min(s.board, frames.length - 1)]!), from: s.from }))
   }
 
   // --- stings
@@ -214,11 +206,48 @@ export async function renderPublish(req: RenderRequest, source: SourceFacts, rep
     pieces.push(out)
   }
 
-  // --- the match
-  const body = join(work, 'body.mp4')
-  report(0, 'Cutting the match')
-  await run('ffmpeg', bodyArgs({ source, segments: plan.segments, crop: req.crop, frame, scoreList, transitions, whoosh, enc, out: body }), (p, m) => report(p === null ? null : p * 0.95, m), plan.bodyDuration)
-  pieces.push(body)
+  // --- the match, in pieces named by what they hold: a piece already on disk
+  // (a render stopped by a crash, the same edit again) is not encoded twice.
+  const hash = (x: unknown) => createHash('sha1').update(JSON.stringify(x)).digest('hex').slice(0, 16)
+  const body = []
+  for (const w of bodyWindows(plan.bodyDuration, transitions.map(t => t.at), frame.fps)) {
+    let scoreList: string | null = null
+    if (stills.length) {
+      const list = stillsList(stillsIn(stills, w))
+      scoreList = join(work, `scores-${hash(list)}.ffconcat`)
+      await writeFile(scoreList, list)
+    }
+    const args = bodyArgs({
+      source,
+      segments: segmentsIn(plan.segments, w),
+      crop: req.crop,
+      frame,
+      scoreList,
+      transitions: transitions.filter(t => t.at >= w.from && t.at < w.to).map(t => ({ path: t.path, at: t.at - w.from })),
+      whoosh,
+      enc,
+      out: '',
+    })
+    body.push({ w, args, out: join(work, `body-${hash([args, source.duration])}.mp4`) })
+  }
+  // Pieces of an older edit go (each is gigabytes at 4K).
+  const keep = new Set(body.map(b => b.out))
+  for (const f of await readdir(work)) {
+    if (/^body.*\.mp4$/.test(f) && !keep.has(join(work, f))) await rm(join(work, f), { force: true })
+  }
+  for (const [i, b] of body.entries()) {
+    const label = `Cutting the match · piece ${i + 1}/${body.length}`
+    const before = b.w.from / (plan.bodyDuration || 1)
+    const share = (b.w.to - b.w.from) / (plan.bodyDuration || 1)
+    if (await exists(b.out)) {
+      report(0.95 * (before + share), `${label} · already done`)
+      continue
+    }
+    const part = b.out.replace(/\.mp4$/, '.part.mp4')
+    await run('ffmpeg', [...b.args.slice(0, -1), part], (p) => report(0.95 * (before + share * (p ?? 0)), label), b.w.to - b.w.from)
+    await rename(part, b.out)
+  }
+  pieces.push(...body.map(b => b.out))
 
   // --- outro
   if (req.outro) {
@@ -248,6 +277,8 @@ export async function renderPublish(req: RenderRequest, source: SourceFacts, rep
   await writeFile(list, piecesList(pieces))
   const video = join(dir, req.draft ? 'video-draft.mp4' : 'video.mp4')
   await run('ffmpeg', joinArgs(list, video), () => {})
+  // Joined: the pieces are a second copy of the film.
+  await Promise.all(body.map(b => unlink(b.out).catch(() => {})))
   await writeFile(join(dir, 'title.txt'), `${req.title}\n`)
   await writeFile(join(dir, 'description.txt'), `${req.description}\n`)
   return { dir, video, width: frame.width, height: frame.height }

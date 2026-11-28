@@ -545,7 +545,8 @@ useSeoMeta({
       </AdminToolHeader>
 
       <div class="mt-4 grid gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(30rem,42rem)]">
-        <div class="min-w-0">
+        <!-- Sticky under the header and match nav: the picture stays in view while the shot list scrolls. -->
+        <div class="min-w-0 lg:sticky lg:top-32 lg:z-10 lg:self-start">
           <ReelStage
             ref="stage"
             :pieces="pieces"

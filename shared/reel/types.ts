@@ -186,4 +186,5 @@ export interface ReelJob {
   message: string
   error: string | null
   result: Record<string, unknown> | null
+  paused?: boolean
 }

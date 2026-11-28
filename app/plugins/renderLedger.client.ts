@@ -33,11 +33,11 @@ export default defineNuxtPlugin(() => {
         // 404: the server restarted and forgot the job; the render is lost.
         if ((cause as { statusCode?: number })?.statusCode !== 404) return
         localStorage.removeItem(storageKey)
-        live.value[key] = { state: 'error', progress: null, message: 'The server restarted during the render' }
+        live.value[key] = { state: 'error', progress: null, message: 'The server restarted during the render: redo it, it picks up where it stopped' }
         return
       }
       if (job.state === 'running') {
-        live.value[key] = { state: 'running', progress: job.progress, message: job.message }
+        live.value[key] = { state: 'running', progress: job.progress, message: job.message, jobId: job.id, paused: job.paused }
         return
       }
     }

@@ -18,7 +18,7 @@ export interface PendingRender {
   kit: { title: string, description: string, thumb: ThumbnailSpec, out?: string }
 }
 
-export interface LiveRender { state: 'running' | 'finishing' | 'error', progress: number | null, message: string }
+export interface LiveRender { state: 'running' | 'finishing' | 'error', progress: number | null, message: string, jobId?: string, paused?: boolean }
 
 export const LEDGER_PREFIX = 'ust-render-pending-v1:'
 export const ledgerKey = (matchId: string, kind: KitKind) => `${matchId}:${kind}`

@@ -74,8 +74,9 @@ describe('buildEdit', () => {
     const breaks: BreakInput[] = [{ idx: 0, startsAtSeconds: 32, endsAtSeconds: 88 }]
     const plan = buildEdit({ derived, breaks, sourceDuration: 160, settings: defaultSettings() })
 
-    expect(plan.segments).toEqual([{ from: 0, to: 32 }, { from: 88, to: 160 }])
-    expect(plan.bodyDuration).toBe(104)
+    // The last point lands at 150: the film stops 3 s later, not at the end of the file.
+    expect(plan.segments).toEqual([{ from: 0, to: 32 }, { from: 88, to: 153 }])
+    expect(plan.bodyDuration).toBe(97)
     expect(plan.transitions[0]).toMatchObject({ kind: 'set', setNumber: 1, score: [3, 0], at: 32 - TRANSITION_SECONDS / 2 })
     // Set 2 ends at 120 with no break: an overlaid sting, no cut.
     expect(plan.transitions[1]).toMatchObject({ kind: 'set', setNumber: 2, score: [0, 3] })
@@ -86,7 +87,7 @@ describe('buildEdit', () => {
     const derived = deriveMatch(CONFIG, rallies(60))
     const breaks: BreakInput[] = [{ idx: 0, startsAtSeconds: 32, endsAtSeconds: 88 }]
     const plan = buildEdit({ derived, breaks, sourceDuration: 160, settings: { ...defaultSettings(), keepBreaks: [0] } })
-    expect(plan.segments).toEqual([{ from: 0, to: 160 }])
+    expect(plan.segments).toEqual([{ from: 0, to: 153 }])
   })
 
   it('never shows a point on the board before it is played, and ticks after it', () => {
@@ -140,7 +141,7 @@ describe('buildEdit', () => {
     expect(plan.chapters.map(c => c.title)).toEqual(['Set 1', 'Set 2', 'Set 3', 'Fin du match'])
     expect(plan.chapters[0]!.at).toBe(0)
     expect(plan.chapters[1]!.at).toBe(INTRO_SECONDS + 32)
-    expect(plan.totalDuration).toBe(INTRO_SECONDS + 104 + 15)
+    expect(plan.totalDuration).toBe(INTRO_SECONDS + 97 + 15)
   })
 
   it('reads partial saved settings', () => {
