@@ -2,6 +2,10 @@
 import type { Database } from '~/types/database.types'
 import type { KitKind, RenderNote } from '~/utils/pipelineKit'
 import { BellRing, Check, CircleAlert, Clapperboard, Copy, Download, ExternalLink, Film, FolderOpen, LoaderCircle, Pause, Play, RefreshCw, RotateCcw, Smartphone, Trash2, Sparkles, Tag, Upload, Workflow } from '@lucide/vue'
+import type { ThumbnailSpec } from '~/utils/thumbnail'
+import { thumbnailFiles } from '~/utils/thumbnail'
+import { emptyProject } from '~~/shared/reel'
+import { defaultThumbnailLines, familyOf, readSettings, thumbnailLines } from '~~/shared/publish'
 import PublishTool from './publish.vue'
 
 /**
@@ -397,8 +401,63 @@ const OPEN: Partial<Record<StepId, { to: string, label: string }>> = {
 function picture(d: Dock) {
   if (!d.kind) return { src: match.value?.youtube_thumbnail_url ?? null, to: `/admin/matches/${matchId}` }
   const v = linkedOf(d.kind)
-  return { src: v?.youtube_thumbnail_url ?? kits.value[d.kind]?.preview ?? null, to: v ? `/admin/matches/${v.id}` : null }
+  // On YouTube: its thumbnail; rendered: the one it went into the folder with; else drawn from the setup.
+  return { src: v?.youtube_thumbnail_url ?? kits.value[d.kind]?.preview ?? previews.value[d.kind] ?? null, to: v ? `/admin/matches/${v.id}` : null }
 }
+
+// ── Thumbnails from the setup, before anything is rendered ──────────────────
+
+/** The match as the tools read it: players, type, event, for the thumbnails' bands and template. */
+const { data: setup, refresh: refreshSetup } = await useAsyncData(`pipeline-setup-${matchId}`, async () => {
+  const [m, participants] = await Promise.all([
+    client.from('matches').select('*, match_types(slug, label)').eq('id', matchId).maybeSingle(),
+    client.from('match_players').select('slot, player_id, players(*)').eq('match_id', matchId),
+  ])
+  return { match: m.data, participants: participants.data ?? [] }
+})
+
+/** What each tool would draw now: the YouTube tool from the saved settings, the clip tools from their projects in this browser. */
+function thumbSpecs(): Partial<Record<KitKind, ThumbnailSpec>> {
+  const m = setup.value?.match
+  if (!m) return {}
+  const info = matchInfoFrom(m, setup.value!.participants)
+  const family = familyOf(info)
+  const defaults = defaultThumbnailLines(info, family.id)
+  const clipLines = (orientation: 'landscape' | 'portrait') => {
+    let thumb = emptyProject().thumbnail
+    try {
+      thumb = JSON.parse(localStorage.getItem(`ust-reel-project-v1:${matchId}:${orientation}`) ?? 'null')?.thumbnail ?? thumb
+    }
+    catch {}
+    return [0, 1].filter(i => thumb.show[i]).map(i => (thumb.lines[i] ?? defaults[i]!).toUpperCase()).filter(Boolean)
+  }
+  return {
+    match: { template: family.template, lines: thumbnailLines(info, readSettings(m.publish_settings)), colour: family.colour },
+    highlights: { template: family.template, lines: clipLines('landscape'), colour: family.colour, highlights: 'HIGHLIGHTS' },
+    shorts: { template: family.template, lines: clipLines('portrait'), colour: family.colour, vertical: true, tag: family.label.toUpperCase() },
+  }
+}
+
+const previews = ref<Partial<Record<KitKind, string>>>({})
+let drawn = ''
+async function drawPreviews() {
+  const specs = thumbSpecs()
+  const key = JSON.stringify(specs)
+  if (key === drawn) return
+  drawn = key
+  const next: Partial<Record<KitKind, string>> = {}
+  for (const [kind, spec] of Object.entries(specs) as [KitKind, ThumbnailSpec][]) {
+    next[kind] = await thumbnailFiles(spec).then(f => f.preview, () => undefined)
+  }
+  previews.value = next
+}
+onMounted(() => {
+  drawPreviews()
+  // Setup edited in another tab: redraw when coming back.
+  const onFocus = () => refreshSetup().then(drawPreviews)
+  window.addEventListener('focus', onFocus)
+  onBeforeUnmount(() => window.removeEventListener('focus', onFocus))
+})
 
 /** One word for the dock's corner. */
 function dockState(d: Dock): { text: string, tone: 'turn' | 'live' | 'done' | 'error' | 'idle' } {
@@ -711,26 +770,30 @@ const TONE = {
                 </div>
               </form>
               <p v-if="uploads[byId[id].upload!]?.state === 'error'" class="mt-2 text-[0.6875rem] text-accent">{{ uploads[byId[id].upload!]!.message }}</p>
-            <div v-if="!forms[byId[id].upload!]?.open && uploads[byId[id].upload!]?.state !== 'running'" class="mt-2 flex flex-wrap gap-1.5">
-              <button v-if="!notes[byId[id].upload!]?.videoId" type="button" class="btn btn-sm btn-primary" title="Upload this video to your YouTube channel" @click="openForm(byId[id].upload!)">
-                <UiYouTubeGlyph :size="14" /> Upload to YouTube
-              </button>
-              <button type="button" class="btn btn-sm btn-ghost" title="The video and its thumbnail, to upload by hand" @click="openFolder(byId[id].upload!)">
-                <FolderOpen :size="13" aria-hidden="true" /> Folder
-              </button>
-              <button type="button" class="btn btn-sm btn-ghost" :aria-label="`Copy the ${d.label} title`" title="Copy the title" @click="copy(kits[byId[id].upload!]!.title, `${id}-t`)">
-                <Check v-if="copied === `${id}-t`" :size="13" aria-hidden="true" /><Copy v-else :size="13" aria-hidden="true" /> Title
-              </button>
-              <button type="button" class="btn btn-sm btn-ghost" :aria-label="`Copy the ${d.label} description`" title="Copy the description" @click="copy(kits[byId[id].upload!]!.description, `${id}-d`)">
-                <Check v-if="copied === `${id}-d`" :size="13" aria-hidden="true" /><Copy v-else :size="13" aria-hidden="true" /> Text
-              </button>
-              <a href="https://studio.youtube.com" target="_blank" rel="noopener" class="btn btn-sm btn-ghost" title="YouTube Studio">
-                Studio <ExternalLink :size="12" aria-hidden="true" />
-              </a>
-              <button v-if="step(id).status === 'waiting'" type="button" class="btn btn-sm btn-ghost" title="Look for it on the channel now" aria-label="Check the channel now" @click="wakeAll">
-                <RefreshCw :size="13" aria-hidden="true" />
-              </button>
-              <p v-if="folderError[byId[id].upload!] || kits[byId[id].upload!]!.folderError" class="w-full text-[0.6875rem] text-accent">
+            <div v-if="!forms[byId[id].upload!]?.open && uploads[byId[id].upload!]?.state !== 'running'" class="mt-2 flex flex-col gap-1.5">
+              <div class="grid grid-cols-4 gap-1.5">
+                <button type="button" class="btn btn-sm btn-ghost !px-1" title="The video and its thumbnail, to upload by hand" @click="openFolder(byId[id].upload!)">
+                  <FolderOpen :size="13" aria-hidden="true" /> Folder
+                </button>
+                <button type="button" class="btn btn-sm btn-ghost !px-1" :aria-label="`Copy the ${d.label} title`" title="Copy the title" @click="copy(kits[byId[id].upload!]!.title, `${id}-t`)">
+                  <Check v-if="copied === `${id}-t`" :size="13" aria-hidden="true" /><Copy v-else :size="13" aria-hidden="true" /> Title
+                </button>
+                <button type="button" class="btn btn-sm btn-ghost !px-1" :aria-label="`Copy the ${d.label} description`" title="Copy the description" @click="copy(kits[byId[id].upload!]!.description, `${id}-d`)">
+                  <Check v-if="copied === `${id}-d`" :size="13" aria-hidden="true" /><Copy v-else :size="13" aria-hidden="true" /> Text
+                </button>
+                <a href="https://studio.youtube.com" target="_blank" rel="noopener" class="btn btn-sm btn-ghost !px-1" title="YouTube Studio">
+                  Studio <ExternalLink :size="12" aria-hidden="true" />
+                </a>
+              </div>
+              <div class="flex gap-1.5">
+                <button v-if="!notes[byId[id].upload!]?.videoId" type="button" class="btn btn-sm btn-primary flex-1" title="Upload this video to your YouTube channel" @click="openForm(byId[id].upload!)">
+                  <UiYouTubeGlyph :size="14" /> Upload to YouTube
+                </button>
+                <button v-if="step(id).status === 'waiting'" type="button" class="btn btn-sm btn-ghost" title="Look for it on the channel now" aria-label="Check the channel now" @click="wakeAll">
+                  <RefreshCw :size="13" aria-hidden="true" />
+                </button>
+              </div>
+              <p v-if="folderError[byId[id].upload!] || kits[byId[id].upload!]!.folderError" class="text-[0.6875rem] text-accent">
                 {{ folderError[byId[id].upload!] || kits[byId[id].upload!]!.folderError }}
               </p>
             </div>
