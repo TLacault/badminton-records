@@ -14,6 +14,7 @@ import {
   defaultTitle,
   familyForType,
   INTRO_SECONDS,
+  linkFullMatch,
   readSettings,
   toOutput,
   TRANSITION_SECONDS,
@@ -181,6 +182,17 @@ describe('text', () => {
     expect(d).toContain('▶️ Match complet : https://youtu.be/abc')
     expect(d).not.toContain('Chapitres')
     expect(d).toContain('#badminton #highlights')
+  })
+
+  it('points a clip at the edited match once it is up, replacing a link to anything else', () => {
+    const rendered = clipDescription(INFO, 'tournois', 'Highlights', { setScores: [[21, 15]], winner: 0, matchUrl: null, videoId: null })
+    expect(rendered).not.toContain('Match complet')
+    const linked = linkFullMatch(rendered, 'edited12345')
+    expect(linked).toContain('▶️ Match complet : https://youtu.be/edited12345')
+    expect(linked.split('\n')[0]).toBe(rendered.split('\n')[0])
+    const relinked = linkFullMatch(linkFullMatch(rendered, 'rawrawrawra'), 'edited12345')
+    expect(relinked.match(/Match complet/g)).toHaveLength(1)
+    expect(relinked).not.toContain('rawrawrawra')
   })
 
   it('only publishes chapters YouTube accepts', () => {

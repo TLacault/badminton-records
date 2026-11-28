@@ -305,6 +305,13 @@ function thumbShow(i: 0 | 1, value: boolean) {
 
 /** Like the YouTube editor: generated from the match, overridable; the title is the project name. */
 const generatedName = computed(() => (info.value && family.value ? clipTitle(info.value, family.value.id, format.value) : ''))
+// "Match complet" is the edited YouTube version, not the raw: the pipeline
+// uploads it first and fills the link again at upload time.
+const { data: editedVideoId } = await useAsyncData(`clip-edited-${matchId}`, async () => {
+  const { data } = await client.from('matches').select('youtube_video_id')
+    .eq('source_match_id', matchId).eq('video_kind', 'match').not('youtube_video_id', 'is', null).limit(1)
+  return data?.[0]?.youtube_video_id ?? null
+})
 const generatedDescription = computed(() => {
   if (!info.value || !family.value || !derived.value) return ''
   const result = matchResult(derived.value)
@@ -312,7 +319,7 @@ const generatedDescription = computed(() => {
     setScores: result.sets,
     winner: result.winner === null ? null : (result.winner - 1) as 0 | 1,
     matchUrl: `${SITE_URL}/matches/${matchId}`,
-    videoId: project.value.videoId,
+    videoId: editedVideoId.value ?? null,
   })
 })
 const description = computed(() => project.value.description ?? generatedDescription.value)

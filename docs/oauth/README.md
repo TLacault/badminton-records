@@ -1,8 +1,30 @@
 # YouTube API audit: links and screencast script
 
-The audit unlocks public uploads: until it passes, every `videos.insert` from
-this project (497826270501) is locked to private. Form answers are already
-filled in the Brave tab; only the screencast and Submit are left.
+## Status (2026-11-28): parked
+
+**Not needed for now.** API uploads from project 497826270501 already go up
+**public** (the Marmande highlights, `o24z6EQrPYs`, did), so the "unaudited
+uploads are locked private" restriction does not apply to this project. Pick
+the audit up again only if we need more than the default 10,000 units/day, or
+if YouTube starts locking uploads or asks for a (re-)audit.
+
+**Done**
+- Form answers drafted section by section (applicant: individual, Tim Lacault EI, Pessac; client "Badminton Records"; scopes youtube.readonly + youtube.upload; endpoints channels.list, playlistItems.list, videos.list, videos.insert, thumbnails.set; default quota; fewer than 1,000 requests/day). The form itself was **not submitted and is not saved**: the browser tab is gone, so it has to be filled again (answers below and in the vault decisions log).
+- Evidence made (regenerate rather than trust old copies, the site may have changed): privacy page, homepage hero + footer, terms page (full-page headless captures with the `ust-locale=en` cookie), upload form + Studio composite, and the two diagrams in this folder.
+- First screencast recorded (`~/Videos/badminton-records_oauth.mp4`, Drive link in Tim's Drive) but **not usable as is**: no Google consent screen, video still processing at the end, red pipeline errors on screen (since fixed).
+
+**Left to do, if we resume**
+1. Re-record the screencast with the script below (consent screen first).
+2. Upload it to Drive as "Anyone with the link".
+3. Refill the form (answers below), attach the evidence, paste the link in Section 4 "Special Instructions".
+4. Tick Section 7 attestations (Tim) and Submit (Tim).
+
+**Form answers to reuse**
+- Section 1: compliance audit to request additional quota.
+- Section 2: individual user; Tim Lacault; parent "self"; site https://badminton-records.vercel.app; 20 rue de Peybouquey, Pessac, Gironde, 33600, France; Media and Entertainment; Independent Developer/Sole Proprietor; contacts all Tim.
+- Section 3: description of the club site and owner-only uploads (see the diagrams); audience General Public + Internal Users; Free service; no Google representative.
+- Section 4: client "Badminton Records" (no "YouTube" in the name); URLs /, /privacy, /terms, /login; publicly accessible: Yes.
+- Section 5: 1 project, 497826270501; use cases Video Uploading & Account Management + Websites & Mobile Apps; OAuth: Yes; fewer than 1,000 requests/day; the five endpoints above; default quota.
 
 ## Diagrams (uploaded to the form, section 6)
 

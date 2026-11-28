@@ -5,7 +5,7 @@ import { BellRing, Check, CircleAlert, Clapperboard, Copy, Download, ExternalLin
 import type { ThumbnailSpec } from '~/utils/thumbnail'
 import { thumbnailFiles } from '~/utils/thumbnail'
 import { emptyProject } from '~~/shared/reel'
-import { defaultThumbnailLines, familyOf, readSettings, thumbnailLines } from '~~/shared/publish'
+import { defaultThumbnailLines, familyOf, linkFullMatch, readSettings, thumbnailLines } from '~~/shared/publish'
 import PublishTool from './publish.vue'
 
 /**
@@ -249,9 +249,9 @@ const STEPS: Step[] = [
     }, 5000),
   },
   { id: 'yt-render', label: 'Render', exclusive: true, after: ['download', 'tag'], run: () => renderWith('youtube') },
-  { id: 'yt-upload', label: 'Upload', human: true, upload: 'match', after: ['yt-render'], run: () => waitFor(() => uploaded('match'), 60_000) },
+  { id: 'yt-upload', label: 'Upload', upload: 'match', after: ['yt-render'], run: () => autoUpload('match') },
   { id: 'hl-render', label: 'Render', exclusive: true, after: ['download', 'tag'], run: () => renderWith('highlights') },
-  { id: 'hl-upload', label: 'Upload', human: true, upload: 'highlights', after: ['hl-render'], run: () => waitFor(() => uploaded('highlights'), 60_000) },
+  { id: 'hl-upload', label: 'Upload', upload: 'highlights', after: ['hl-render', 'yt-upload'], run: () => autoUpload('highlights') },
   {
     id: 'sh-make',
     label: 'Pick & render',
@@ -262,7 +262,7 @@ const STEPS: Step[] = [
       return (kits.value.shorts?.at ?? 0) > (step('sh-make').since ?? 0)
     }, 3000),
   },
-  { id: 'sh-upload', label: 'Upload', human: true, upload: 'shorts', after: ['sh-make'], run: () => waitFor(() => uploaded('shorts'), 60_000) },
+  { id: 'sh-upload', label: 'Upload', upload: 'shorts', after: ['sh-make', 'yt-upload'], run: () => autoUpload('shorts') },
 ]
 const byId = Object.fromEntries(STEPS.map(s => [s.id, s])) as Record<StepId, Step>
 const ready = (s: Step) => s.after.every(d => step(d).status === 'done')
@@ -518,7 +518,7 @@ function detailOf(id: StepId) {
     case 'done': return liveFor(id) && liveFor(id)!.state !== 'error' ? (liveFor(id)!.message || 'Rendering') : s.upload ? 'Linked' : id === 'download' ? 'On disk' : 'Done'
     case 'running': return id === 'download' ? (source.message.value || 'Downloading') : liveFor(id)?.message || (tool.value?.ready ? 'Rendering' : 'Preparing')
     case 'waiting': return s.upload ? 'Checked every minute' : id === 'tag' ? 'Mark it tagged when done' : liveFor(id)?.state === 'error' ? liveFor(id)!.message : liveFor(id) ? (liveFor(id)!.message || 'Rendering') : 'Render it in the tool'
-    default: return ready(s) ? (s.upload ? 'Upload it; checked every minute' : s.human ? 'Needs you' : 'Queued') : ''
+    default: return ready(s) ? (s.upload ? 'Uploads when the chain runs, or upload it now' : s.human ? 'Needs you' : 'Queued') : ''
   }
 }
 
@@ -585,9 +585,41 @@ const forms = ref<Partial<Record<KitKind, UploadForm>>>({})
 const uploads = ref<Partial<Record<KitKind, { state: 'running' | 'done' | 'error', progress: number, message: string }>>>({})
 
 /** Tim fills the form: everything YouTube gets is his to change before it goes. */
+/** The render's text; a clip's points at the edited match, which goes up first. */
+function uploadDescription(kind: KitKind) {
+  const kit = kits.value[kind]!
+  const edited = linkedOf('match')?.youtube_video_id
+  return kind !== 'match' && edited ? linkFullMatch(kit.description, edited) : kit.description
+}
+
 function openForm(kind: KitKind) {
   const kit = kits.value[kind]!
-  forms.value = { ...forms.value, [kind]: { open: true, title: kit.title.slice(0, 100), description: kit.description, privacy: 'public', madeForKids: null } }
+  forms.value = { ...forms.value, [kind]: { open: true, title: kit.title.slice(0, 100), description: uploadDescription(kind), privacy: 'public', madeForKids: null } }
+}
+
+/**
+ * The chain uploads on its own once the render is done (Tim started the chain):
+ * the render's title and text, public, not made for kids. An upload already
+ * running is followed, one already up is only linked.
+ */
+async function autoUpload(kind: KitKind) {
+  const note = await readNote(kind)
+  if (!note.videoId) {
+    const alive = note.uploadJob && await $fetch<{ state: string }>(`/api/reel/job/${note.uploadJob}`).then(j => j.state === 'running', () => false)
+    let jobId = alive ? note.uploadJob! : null
+    if (!jobId) {
+      const kit = kits.value[kind]
+      if (!kit) throw new Error('Nothing rendered to upload')
+      const { job } = await $fetch<{ job: { id: string } }>(`/api/pipeline/${matchId}/${kind}/upload`, {
+        method: 'POST',
+        body: { title: kit.title.slice(0, 100), description: uploadDescription(kind), privacy: 'public', madeForKids: false },
+      })
+      jobId = job.id
+    }
+    await followUpload(kind, jobId)
+    if (uploads.value[kind]?.state === 'error') throw new Error(uploads.value[kind]!.message)
+  }
+  return waitFor(() => uploaded(kind), 60_000)
 }
 const formValid = (f?: UploadForm) => !!f && f.title.trim().length > 0 && f.title.length <= 100 && f.description.length <= 5000 && f.madeForKids !== null && !/[<>]/.test(f.title + f.description)
 

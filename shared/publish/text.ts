@@ -217,6 +217,23 @@ export function clipDescription(
 ): string {
   const lines = defaultDescription(info, familyId, { ...opts, chapters: [], total: 0 }).split('\n')
   lines[0] = lines[0].replace('🏸 ', `🏸 ${format} · `)
-  if (opts.videoId) lines.splice(lines.indexOf(''), 0, '', `▶️ Match complet : https://youtu.be/${opts.videoId}`)
-  return lines.join('\n').replace('#badminton', `#badminton #${format.toLowerCase()}`)
+  const text = lines.join('\n').replace('#badminton', `#badminton #${format.toLowerCase()}`)
+  return opts.videoId ? linkFullMatch(text, opts.videoId) : text
+}
+
+const FULL_MATCH = /^▶️ Match complet : .*$/m
+
+/**
+ * Points a clip's description at the full match: the edited YouTube version,
+ * which is uploaded first. Replaces the line when there is one, else puts it
+ * after the opening block. Used at render and again at upload, when the
+ * edited match's id is finally known.
+ */
+export function linkFullMatch(description: string, videoId: string): string {
+  const line = `▶️ Match complet : https://youtu.be/${videoId}`
+  if (FULL_MATCH.test(description)) return description.replace(FULL_MATCH, line)
+  const lines = description.split('\n')
+  const at = lines.indexOf('')
+  lines.splice(at < 0 ? lines.length : at, 0, '', line)
+  return lines.join('\n')
 }
