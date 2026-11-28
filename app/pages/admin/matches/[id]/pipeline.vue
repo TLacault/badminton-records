@@ -213,6 +213,14 @@ const FACT: Record<StepId, () => boolean> = {
 function syncFacts() {
   for (const s of STEPS) {
     const st = step(s.id)
+    // Deleted on YouTube (the import drops its row): the upload is to do again, and
+    // the render too once it was cleaned up. Not while the linked list is unknown.
+    if (s.upload && st.status === 'done' && Array.isArray(linkedVideos.value) && !linkedOf(s.upload)) {
+      set(s.id, { status: 'todo' })
+      const render = s.after[0]!
+      if (!kits.value[s.upload] && step(render).status === 'done') set(render, { status: 'todo', since: Date.now() })
+      continue
+    }
     if (st.status !== 'todo' && st.status !== 'error') continue
     if (!FACT[s.id]()) continue
     set(s.id, { status: 'done', since: st.since })
@@ -533,6 +541,30 @@ async function deleteSource() {
 /** The folder's note on the server: the upload in flight, the video id once up. */
 interface UploadNote { uploadJob: string | null, videoId: string | null }
 const notes = ref<Partial<Record<KitKind, UploadNote>>>({})
+
+/** Re-reads the channel now: new uploads come in, deleted ones go, and the steps follow. */
+const pulling = ref(false)
+const pullNote = ref<string | null>(null)
+async function pullFromYouTube() {
+  pulling.value = true
+  pullNote.value = null
+  try {
+    const include = Object.values(notes.value).map(n => n?.videoId).filter((id): id is string => Boolean(id))
+    const res = await $fetch<{ imported: number, refreshed: number, removed: number }>('/api/youtube/import' as string, { method: 'POST', body: { include } })
+    await Promise.all([refreshMatch(), refreshLinked()])
+    loadKits()
+    syncFacts()
+    refreshNuxtData('admin-match-nav')
+    const parts = [res.imported && `${res.imported} new`, res.removed && `${res.removed} removed`, res.refreshed && `${res.refreshed} updated`].filter(Boolean)
+    pullNote.value = parts.length ? parts.join(' · ') : 'Up to date'
+  }
+  catch (cause) {
+    pullNote.value = errorText(cause)
+  }
+  finally {
+    pulling.value = false
+  }
+}
 async function readNote(kind: KitKind): Promise<UploadNote> {
   const note = await $fetch<UploadNote>(`/api/pipeline/${matchId}/${kind}`).catch(() => ({ uploadJob: null, videoId: null }))
   notes.value = { ...notes.value, [kind]: note }
@@ -637,6 +669,10 @@ const TONE = {
   <div v-if="match">
     <AdminToolHeader :icon="Workflow" :title="match.youtube_title || match.title" :subtitle="`Pipeline · ${doneCount} of ${STEPS.length} steps done${turns ? ` · ${turns} need${turns > 1 ? '' : 's'} you` : ''}`">
       <template #actions>
+        <span v-if="pullNote" class="text-xs text-ink-subtle" role="status">{{ pullNote }}</span>
+        <button type="button" class="btn btn-sm btn-ghost" :disabled="pulling" @click="pullFromYouTube">
+          <RefreshCw :size="14" :class="pulling ? 'animate-spin' : ''" aria-hidden="true" /> {{ pulling ? 'Pulling…' : 'Pull from YouTube' }}
+        </button>
         <label class="flex items-center gap-2">
           <span class="text-[0.6875rem] text-ink-subtle">Quality</span>
           <select v-model.number="state.height" class="field !min-h-8 !py-1 text-sm" :disabled="active">

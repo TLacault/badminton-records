@@ -16,7 +16,7 @@ import {
   User,
   Users,
 } from '@lucide/vue'
-import { PLAYER_INFO_FIELDS } from '~/utils/players'
+import { PLAYER_INFO_FIELDS, rosterRows } from '~/utils/players'
 import { TAGGING_STATES } from '~/utils/taggingStatus'
 
 const props = defineProps<{ matchId: string | null }>()
@@ -179,13 +179,7 @@ async function save() {
 
   // Participants: replace wholesale, it is at most four rows.
   await client.from('match_players').delete().eq('match_id', saved.id)
-  const rows = Object.entries(slotMap)
-    .filter(([, playerId]) => Boolean(playerId))
-    .map(([slot, playerId]) => ({
-      match_id: saved.id,
-      slot: Number(slot),
-      player_id: playerId as string,
-    }))
+  const rows = rosterRows(saved.id, slotMap, form.format)
   if (rows.length) {
     const { error: mpError } = await client.from('match_players').insert(rows)
     if (mpError) {
@@ -236,13 +230,7 @@ async function autosave() {
   // Participants are replaced wholesale — at most four rows, and the delete
   // plus insert has to be one thought, or a half-written roster is possible.
   await client.from('match_players').delete().eq('match_id', props.matchId)
-  const rows = Object.entries(slotMap)
-    .filter(([, playerId]) => Boolean(playerId))
-    .map(([slot, playerId]) => ({
-      match_id: props.matchId as string,
-      slot: Number(slot),
-      player_id: playerId as string,
-    }))
+  const rows = rosterRows(props.matchId as string, slotMap, form.format)
   if (rows.length) {
     const { error: mpError } = await client.from('match_players').insert(rows)
     if (mpError) {

@@ -1,0 +1,56 @@
+<!doctype html><meta charset="utf-8">
+<style>
+body{margin:0;font:15px/1.35 system-ui,-apple-system,Segoe UI,Roboto,sans-serif;color:#1d1d22;background:#fff}
+.page{width:1400px;height:900px;padding:36px 48px;box-sizing:border-box}
+h1{font-size:26px;margin:0 0 4px}.sub{color:#5b5b66;margin:0 0 24px}
+svg text{font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif}
+.box{fill:#fff;stroke:#2a2a33;stroke-width:1.5}.yt{fill:#fff4f4;stroke:#c4122f;stroke-width:1.8}
+.t{font-size:17px;font-weight:650}.s{font-size:13.5px;fill:#4a4a55}.a{stroke:#2a2a33;stroke-width:1.6;fill:none;marker-end:url(#m)}
+.al{font-size:13px;fill:#2a2a33}.ar{stroke:#c4122f}.lr{fill:#c4122f;font-weight:600}
+.n{fill:#c4122f}.nt{fill:#fff;font-size:15px;font-weight:700}
+</style>
+<div class="page" id="arch">
+<h1>Badminton Records — architecture</h1>
+<p class="sub">Project 497826270501 · YouTube Data API v3 · OAuth scopes: youtube.readonly, youtube.upload · only the channel owner ever signs in</p>
+<svg width="1300" height="740" viewBox="0 0 1300 740">
+<defs><marker id="m" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse"><path d="M0,0L10,5L0,10z" fill="#2a2a33"/></marker>
+<marker id="mr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse"><path d="M0,0L10,5L0,10z" fill="#c4122f"/></marker></defs>
+<rect class="box" x="20" y="40" width="260" height="110" rx="10"/><text class="t" x="40" y="75">Public visitors</text><text class="s" x="40" y="100">No account, no Google sign-in.</text><text class="s" x="40" y="120">Watch through the embedded</text><text class="s" x="40" y="138">YouTube player.</text>
+<rect class="box" x="420" y="20" width="420" height="250" rx="10"/><text class="t" x="440" y="55">Website — Vercel (Nuxt)</text><text class="s" x="440" y="82">badminton-records.vercel.app</text>
+<text class="s" x="440" y="112">• Public pages: match wall, match pages, /privacy, /terms</text><text class="s" x="440" y="134">• Admin (owner only, Supabase Auth): tagging</text><text class="s" x="440" y="156">• Daily cron 04:00 /api/cron/refresh:</text><text class="s" x="456" y="176">re-reads the channel's videos (30-day rule),</text><text class="s" x="456" y="196">drops videos removed from YouTube</text>
+<rect class="box" x="420" y="360" width="420" height="120" rx="10"/><text class="t" x="440" y="395">Supabase (Postgres)</text><text class="s" x="440" y="420">Video ids, titles, durations, thumbnails URLs,</text><text class="s" x="440" y="440">rally-by-rally match data. Refreshed daily;</text><text class="s" x="440" y="460">deletion requests handled within 7 days.</text>
+<rect class="box" x="20" y="540" width="420" height="180" rx="10"/><text class="t" x="40" y="575">Channel owner's computer (local admin)</text><text class="s" x="40" y="602">Renders highlight versions with ffmpeg.</text><text class="s" x="40" y="624">"Upload to YouTube" form: title, description,</text><text class="s" x="40" y="646">visibility, made-for-kids chosen by the owner.</text><text class="s" x="40" y="668">OAuth refresh token kept server-side only.</text><text class="s" x="40" y="690">Upload starts only on the owner's click.</text>
+<rect class="yt" x="960" y="200" width="320" height="330" rx="10"/><text class="t" x="980" y="235" fill="#c4122f">YouTube Data API v3</text><text class="s" x="980" y="262">Our own channel only.</text>
+<text class="s" x="980" y="300">Read (youtube.readonly):</text><text class="s" x="996" y="322">channels.list</text><text class="s" x="996" y="342">playlistItems.list</text><text class="s" x="996" y="362">videos.list</text>
+<text class="s" x="980" y="400">Write (youtube.upload):</text><text class="s" x="996" y="422">videos.insert (resumable)</text><text class="s" x="996" y="442">thumbnails.set</text>
+<rect class="yt" x="20" y="250" width="260" height="110" rx="10"/><text class="t" x="40" y="285" fill="#c4122f">YouTube embedded player</text><text class="s" x="40" y="310">Plays every video on the site,</text><text class="s" x="40" y="330">with YouTube's own branding.</text>
+<path class="a" d="M280,95 L415,95"/><text class="al" x="300" y="85">HTTPS pages</text>
+<path class="a" d="M630,270 L630,355"/><text class="al" x="640" y="320">reads / writes</text>
+<path class="a ar" style="marker-end:url(#mr)" d="M840,190 L955,280"/><text class="al lr" x="850" y="300">daily refresh (read)</text>
+<path class="a ar" style="marker-end:url(#mr)" d="M440,690 L955,500"/><text class="al lr" x="700" y="580">owner-started upload</text>
+<path class="a" d="M440,580 L520,485"/><text class="al" x="470" y="520">links upload to match</text>
+<path class="a" d="M150,150 L150,245"/><text class="al" x="160" y="205">plays videos</text>
+</svg></div>
+<div class="page" id="flow">
+<h1>Badminton Records — upload user flow</h1>
+<p class="sub">The only flow that writes to YouTube. One user: the channel owner. Every step is started by the owner.</p>
+<div class="grid" id="g"></div></div>
+<style>.grid{display:grid;grid-template-columns:repeat(4,1fr);gap:44px 52px;margin-top:10px}
+.c{border:1.5px solid #2a2a33;border-radius:10px;padding:18px 20px;min-height:200px;position:relative;background:#fff}
+.c.y{border-color:#c4122f;background:#fff4f4}.c h2{font-size:18px;margin:0 0 12px;display:flex;align-items:center;gap:10px}
+.c h2 b{background:#c4122f;color:#fff;border-radius:50%;width:30px;height:30px;display:grid;place-items:center;font-size:15px}
+.c p{margin:0;color:#4a4a55;font-size:15px;line-height:1.5}
+.c:not(:last-child)::after{content:"→";position:absolute;right:-40px;top:42%;font-size:28px;color:#2a2a33}
+.c:nth-child(4)::after{content:"↓ continues below";right:auto;left:20px;top:auto;bottom:-38px;font-size:15px}</style>
+<script>
+const steps=[
+['Authorize once','Owner signs in with Google. The consent screen asks for youtube.readonly and youtube.upload. Access is revocable any time on Google\'s permissions page.'],
+['Open a match','Owner signs in to the admin and opens a tagged match\'s pipeline.'],
+['Render highlights','The app cuts the starred rallies into a highlights video on the owner\'s computer. Nothing is sent to YouTube yet.'],
+['Fill the upload form','Owner clicks "Upload to YouTube" and sets title, description, visibility and the made-for-kids answer, sent unchanged.'],
+['Upload','videos.insert (resumable, 32 MB chunks, progress shown), then thumbnails.set with the owner\'s chosen thumbnail.'],
+['Live on YouTube','The video appears on our channel with the owner\'s settings. The app links its video id to the match and deletes the local render.'],
+['Shown on the site','The public match page plays it through the embedded YouTube player. The daily refresh keeps title and thumbnail in sync (30-day rule).'],
+];
+document.getElementById('g').innerHTML=steps.map((s,i)=>`<div class="c${i===4||i===5?' y':''}"><h2><b>${i+1}</b>${s[0]}</h2><p>${s[1]}</p></div>`).join('');
+</script>

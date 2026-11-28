@@ -179,6 +179,16 @@ export async function attachDetails(videos: ChannelVideo[], auth: YouTubeAuth) {
   return videos
 }
 
+/** The ids YouTube still has (videos.list returns nothing for a deleted video). */
+export async function existingVideoIds(ids: string[], auth: YouTubeAuth) {
+  const found = new Set<string>()
+  for (let i = 0; i < ids.length; i += 50) {
+    const res = await call<{ items: { id: string }[] }>('videos', { part: 'id', id: ids.slice(i, i + 50).join(',') }, auth)
+    for (const item of res.items) found.add(item.id)
+  }
+  return found
+}
+
 // ── Upload (videos.insert, thumbnails.set) ──────────────────────────────────
 
 const UPLOAD = 'https://www.googleapis.com/upload/youtube/v3'

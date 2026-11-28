@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { rankOrder, shortName, sortPlayers } from './players'
+import { rankOrder, rosterRows, shortName, sortPlayers } from './players'
 
 /** Only the fields the sort reads; the roster row has many more. */
 function player(
@@ -76,5 +76,17 @@ describe('shortName', () => {
     expect(shortName('Slot 3')).toBe('Slot 3')
     expect(shortName('Madonna')).toBe('Madonna')
     expect(shortName('  ')).toBe('')
+  })
+})
+
+describe('rosterRows', () => {
+  it('writes only the slots the format plays, so a hidden partner cannot collide', () => {
+    // Singles, home pair default left Adrien in hidden slot 2; he is picked as the opponent.
+    const slots = { 1: 'tim', 2: 'adrien', 3: 'adrien', 4: null }
+    expect(rosterRows('m', slots, 'singles')).toEqual([
+      { match_id: 'm', slot: 1, player_id: 'tim' },
+      { match_id: 'm', slot: 3, player_id: 'adrien' },
+    ])
+    expect(rosterRows('m', { 1: 'a', 2: 'b', 3: 'c', 4: null }, 'doubles').map(r => r.slot)).toEqual([1, 2, 3])
   })
 })

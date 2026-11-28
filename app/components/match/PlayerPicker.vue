@@ -21,9 +21,7 @@ const emit = defineEmits<{
 }>()
 
 // Singles uses slots 1 and 3 only; the numkeys still map slot -> player.
-const slots = computed<Slot[]>(() =>
-  props.format === 'singles' ? [1, 3] : [1, 2, 3, 4],
-)
+const slots = computed<Slot[]>(() => formatSlots(props.format))
 
 const labels: Record<number, string> = {
   1: 'Slot 1 (&) — our side',

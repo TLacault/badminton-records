@@ -32,6 +32,23 @@ export function isHomePlayer(p: { first_name: string, last_name: string }): bool
   return HOME_PAIR.some(h => fold(h.first_name) === fold(p.first_name) && fold(h.last_name) === fold(p.last_name))
 }
 
+/** The slots a format plays: singles is 1 v 3, and 2 and 4 stay empty. */
+export function formatSlots(format: string): (1 | 2 | 3 | 4)[] {
+  return format === 'singles' ? [1, 3] : [1, 2, 3, 4]
+}
+
+/**
+ * The match_players rows to write: only the slots the format shows. In singles
+ * the home pair still sits in slot 2, hidden, and picking that partner as the
+ * opponent put him in twice; the (match_id, player_id) key refused the whole
+ * insert, after the old rows were deleted, so the match lost its players.
+ */
+export function rosterRows(matchId: string, slots: Record<number, string | null>, format: string) {
+  return formatSlots(format)
+    .filter(slot => slots[slot])
+    .map(slot => ({ match_id: matchId, slot, player_id: slots[slot] as string }))
+}
+
 /** Player ids for slots 1 and 2, for whichever of the pair the roster holds. */
 export function homePairSlots(
   roster: { id: string, first_name: string, last_name: string }[],

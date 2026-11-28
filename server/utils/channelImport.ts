@@ -1,7 +1,7 @@
 import type { H3Event } from 'h3'
 import type { requireAdmin } from './auth'
 import type { YouTubeAuth } from './youtube'
-import { accessToken, attachDetails, listPlaylistVideos, resolveUploadsPlaylist, videoKindOf } from './youtube'
+import { accessToken, attachDetails, existingVideoIds, listPlaylistVideos, resolveUploadsPlaylist, videoKindOf } from './youtube'
 
 /**
  * OAuth as the channel owner when it is set (sees unlisted uploads, can upload),
@@ -40,12 +40,16 @@ export async function importChannel(opts: {
   let channelId: string
   let videos: Awaited<ReturnType<typeof listPlaylistVideos>>
   let failed: string[] = []
+  let auth: YouTubeAuth
+  /** Every upload on the channel, private ones included (only the owner's OAuth sees those). */
+  let onChannel = new Set<string>()
   try {
-    const auth = await youtubeAuth(opts.event)
+    auth = await youtubeAuth(opts.event)
     const channel = await resolveUploadsPlaylist(youtubeChannelHandle, auth)
     channelId = channel.channelId
     videos = await listPlaylistVideos(channel.uploadsPlaylistId, auth)
     await attachDetails(videos, auth)
+    onChannel = new Set(videos.map(v => v.videoId))
     // Private uploads (drafts, still processing) are not ready to show; one YouTube
     // could not process (or rejected) never will be.
     failed = videos.filter(v => ['failed', 'rejected', 'deleted'].includes(v.uploadStatus ?? '')).map(v => v.videoId)
@@ -74,6 +78,8 @@ export async function importChannel(opts: {
     })
   }
   const known = new Map((existing ?? []).map(r => [r.youtube_video_id!, r]))
+
+  const removed = 'token' in auth ? await dropRemoved(client, [...known.keys()].filter(id => !onChannel.has(id)), auth) : 0
 
   // Only rows whose YouTube data moved; a null from YouTube never wipes a value.
   const stale = videos.flatMap((v) => {
@@ -128,6 +134,36 @@ export async function importChannel(opts: {
     imported: fresh.length,
     skipped: videos.length - fresh.length,
     refreshed: stale.length,
+    removed,
     failed,
   }
+}
+
+/**
+ * Videos deleted from the channel. Only with the owner's OAuth (an API key
+ * does not see unlisted or private uploads, which would all look deleted),
+ * and only once videos.list confirms it: the uploads playlist can lag behind
+ * a fresh upload. A copy (edit, highlights, Shorts) holds nothing but YouTube
+ * data and goes, so the pipeline reopens its upload step; the raw recording
+ * holds the tags, so it stays, hidden, with the YouTube-owned columns cleared.
+ */
+async function dropRemoved(client: Parameters<typeof importChannel>[0]['client'], candidates: string[], auth: YouTubeAuth) {
+  if (!candidates.length) return 0
+  const still = await existingVideoIds(candidates, auth)
+  const gone = candidates.filter(id => !still.has(id))
+  if (!gone.length) return 0
+  const { data: rows } = await client.from('matches').select('id, video_kind').in('youtube_video_id', gone)
+  const copies = (rows ?? []).filter(r => r.video_kind !== 'raw').map(r => r.id)
+  const raws = (rows ?? []).filter(r => r.video_kind === 'raw').map(r => r.id)
+  if (copies.length) {
+    const { error } = await client.from('matches').delete().in('id', copies)
+    if (error) throw createError({ statusCode: 500, statusMessage: error.message })
+  }
+  if (raws.length) {
+    const { error } = await client.from('matches')
+      .update({ visibility: 'private', youtube_title: null, youtube_thumbnail_url: null, youtube_duration_seconds: null })
+      .in('id', raws)
+    if (error) throw createError({ statusCode: 500, statusMessage: error.message })
+  }
+  return gone.length
 }
