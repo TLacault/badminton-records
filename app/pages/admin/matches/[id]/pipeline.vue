@@ -369,7 +369,7 @@ async function start() {
   }
 }
 
-/** One video's render (the raw downloaded first if needed), without starting the rest of the chain. */
+/** One video's render (the raw downloaded first if needed), or the download alone, without starting the rest of the chain. */
 async function renderOnly(id: StepId) {
   if (active.value) return
   active.value = true
@@ -377,7 +377,7 @@ async function renderOnly(id: StepId) {
   try {
     if (step(id).status === 'done') redo(id)
     if (step('download').status !== 'done') await launch(byId.download)
-    if (step('download').status === 'done' && !pauseAsked.value) await launch(byId[id])
+    if (id !== 'download' && step('download').status === 'done' && !pauseAsked.value) await launch(byId[id])
   }
   finally {
     active.value = false
@@ -904,6 +904,18 @@ const TONE = {
             <div v-if="(!byId[id].human && (step(id).status === 'running' || step(id).status === 'done')) || (liveFor(id) && liveFor(id)!.state !== 'error')" class="mt-2 h-1 overflow-hidden rounded-full bg-bg-deep">
               <div class="h-full rounded-full bg-gradient-to-r from-brand to-accent transition-[width] duration-500 ease-brand" :style="{ width: `${Math.max(2, progressOf(id) * 100)}%` }" />
             </div>
+
+            <!-- The raw source alone, without starting the chain. -->
+            <button
+              v-if="!active && id === 'download' && (step(id).status !== 'done' || !source.cached.value) && step(id).status !== 'running'"
+              type="button"
+              class="btn btn-sm btn-ghost mt-2 w-full"
+              :disabled="!match?.youtube_video_id"
+              :title="`Download the raw at ${state.height === 2160 ? '4K' : `${state.height}p`} (the Quality setting), nothing else`"
+              @click="renderOnly(id)"
+            >
+              <Download :size="13" aria-hidden="true" /> Download source
+            </button>
 
             <!-- This video alone, without starting the chain. -->
             <button
