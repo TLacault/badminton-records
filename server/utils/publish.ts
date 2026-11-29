@@ -1,6 +1,6 @@
 import type { BoardState, RenderRequest } from '~~/shared/publish'
 import type { BookendDetails, Orientation, ReelBrand } from '~~/shared/reel'
-import { bookendSeconds, FRAME_IN_SECONDS } from '~~/shared/reel'
+import { adjustFilter, bookendSeconds, FRAME_IN_SECONDS } from '~~/shared/reel'
 import type { SourceFacts } from './publishFfmpeg'
 import { execFile } from 'node:child_process'
 import { createHash } from 'node:crypto'
@@ -166,6 +166,7 @@ export async function renderPublish(req: RenderRequest, source: SourceFacts, rep
   const enc = { draft: req.draft }
   const frame = outputFrame(source, req.crop, req.draft ? Math.min(req.outputHeight ?? 720, 720) : req.outputHeight)
   const whoosh = join(AUDIO_DIR, 'whoosh.wav')
+  const adjust = adjustFilter(req.adjust)
   const pieces: string[] = []
   const { plan } = req
 
@@ -221,6 +222,7 @@ export async function renderPublish(req: RenderRequest, source: SourceFacts, rep
       source,
       segments: segmentsIn(plan.segments, w),
       crop: req.crop,
+      adjust,
       frame,
       scoreList,
       transitions: transitions.filter(t => t.at >= w.from && t.at < w.to).map(t => ({ path: t.path, at: t.at - w.from })),
@@ -261,6 +263,7 @@ export async function renderPublish(req: RenderRequest, source: SourceFacts, rep
       overlay,
       seconds: OUTRO_SECONDS,
       crop: req.crop,
+      adjust,
       frame,
       whoosh,
       impact: join(AUDIO_DIR, 'impact.wav'),

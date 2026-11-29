@@ -1,4 +1,5 @@
 import type { BoardState, Corner, RenderRequest } from '~~/shared/publish'
+import { readAdjust } from '~~/shared/reel'
 import { requireAdmin } from '../../utils/auth'
 import { hasHyperframes, renderPublish, sanitiseVars, sourceFacts } from '../../utils/publish'
 import { capabilities, exists, parseVideoId, sourcePath, startJob } from '../../utils/reel'
@@ -59,6 +60,7 @@ function sanitise(raw: Partial<RenderRequest>): RenderRequest {
     corner,
     sides: [text(raw.sides?.[0], 60), text(raw.sides?.[1], 60)],
     crop,
+    adjust: readAdjust(raw.adjust),
     outputHeight: [720, 1080, 1440, 2160].includes(Number(raw.outputHeight)) ? Number(raw.outputHeight) : null,
     draft: raw.draft === true,
     title: text(raw.title, 100),

@@ -1,4 +1,5 @@
 import type { MatchFormat, Side } from '../badminton'
+import type { Adjust } from '../reel/adjust'
 
 export type FamilyId = 'tournois' | 'interclub' | 'jeux_libres'
 export type Category = 'men' | 'women' | 'mixed'
@@ -34,6 +35,8 @@ export interface PublishSettings {
   }
   title: string | null
   description: string | null
+  /** Picture correction on the match and the outro background (missing on older rows: readSettings fills it). */
+  adjust: Adjust
 }
 
 export interface SideInfo {
@@ -91,6 +94,7 @@ export interface RenderRequest {
   /** Scoreboard and transition side labels. */
   sides: [string, string]
   crop: CropRect | null
+  adjust: Adjust
   outputHeight: number | null
   draft: boolean
   title: string

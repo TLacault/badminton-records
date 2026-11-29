@@ -231,3 +231,19 @@ describe('edit maps', () => {
     expect(mapToEdit(clip, 102)).toBe(4)
   })
 })
+
+describe('picture adjust', async () => {
+  const { adjustFilter, adjustCss, readAdjust } = await import('../reel/adjust')
+  it('is nothing when nothing is moved, and clamps what it reads', () => {
+    expect(adjustFilter(undefined)).toBe('')
+    expect(adjustCss(null)).toBe('')
+    expect(readAdjust({ exposure: 5, sharpness: -1, warmth: 'x' })).toMatchObject({ exposure: 1, sharpness: 0, warmth: 0 })
+  })
+  it('maps the sliders onto ffmpeg', () => {
+    expect(adjustFilter({ exposure: 0.2, contrast: 0, midtones: 0, saturation: 0.3, vibrance: 0.5, warmth: 1, sharpness: 0.5 }))
+      .toBe('eq=brightness=0.05:saturation=1.3,vibrance=intensity=0.5,colortemperature=temperature=5000,unsharp=5:5:0.75')
+  })
+  it('older settings read with no correction', () => {
+    expect(readSettings({}).adjust.exposure).toBe(0)
+  })
+})

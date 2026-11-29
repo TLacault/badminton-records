@@ -52,10 +52,10 @@ export function encodeArgs(frame: Frame, enc: Encode): string[] {
   ]
 }
 
-/** Crop (normalised rect) then fill the frame. */
-export function frameFilter(crop: CropRect | null, frame: Frame): string {
+/** Crop (normalised rect), fill the frame, then the picture correction (an ffmpeg chain from shared/reel adjustFilter), at output size. */
+export function frameFilter(crop: CropRect | null, frame: Frame, adjust = ''): string {
   const c = crop ? `crop=iw*${n(crop.w)}:ih*${n(crop.h)}:iw*${n(crop.x)}:ih*${n(crop.y)},` : ''
-  return `${c}scale=${frame.width}:${frame.height}:force_original_aspect_ratio=increase,crop=${frame.width}:${frame.height},setsar=1,fps=${frame.fps}`
+  return `${c}scale=${frame.width}:${frame.height}:force_original_aspect_ratio=increase,crop=${frame.width}:${frame.height},setsar=1,${adjust ? `${adjust},` : ''}fps=${frame.fps}`
 }
 
 /** A full-frame transparent overlay (1920×1080 render) scaled onto the output. */
@@ -96,6 +96,8 @@ export function bodyArgs(opts: {
   source: SourceFacts
   segments: { from: number, to: number }[]
   crop: CropRect | null
+  /** Picture correction chain ('' = none). */
+  adjust?: string
   frame: Frame
   /** ffconcat file listing the scoreboard PNGs with durations, or null. */
   scoreList: string | null
@@ -131,7 +133,7 @@ export function bodyArgs(opts: {
     f.push(`[${audioIn}]atrim=start=${n(s.from - seek)}:end=${n(s.to - seek)},asetpts=PTS-STARTPTS[a${i}]`)
   })
   f.push(`${segments.map((_, i) => `[v${i}][a${i}]`).join('')}concat=n=${segments.length}:v=1:a=1[vc][ac]`)
-  f.push(`[vc]${frameFilter(opts.crop, frame)}[base]`)
+  f.push(`[vc]${frameFilter(opts.crop, frame, opts.adjust)}[base]`)
 
   let last = 'base'
   if (scoreIn >= 0) {
@@ -231,6 +233,7 @@ export function outroArgs(opts: {
   overlay: string
   seconds: number
   crop: CropRect | null
+  adjust?: string
   frame: Frame
   whoosh: string
   impact: string
@@ -245,7 +248,7 @@ export function outroArgs(opts: {
   if (opts.clips.length) {
     opts.clips.forEach((c, i) => f.push(`[0:v]trim=start=${n(c.from)}:end=${n(c.to)},setpts=PTS-STARTPTS[c${i}]`))
     f.push(`${opts.clips.map((_, i) => `[c${i}]`).join('')}concat=n=${opts.clips.length}:v=1:a=0[cc]`)
-    f.push(`[cc]setpts=PTS/${n(opts.speed)},${frameFilter(opts.crop, frame)},colorchannelmixer=rr=0.5:gg=0.5:bb=0.5,tpad=stop_mode=clone:stop_duration=${seconds},trim=0:${seconds},setpts=PTS-STARTPTS[bg]`)
+    f.push(`[cc]setpts=PTS/${n(opts.speed)},${frameFilter(opts.crop, frame, opts.adjust)},colorchannelmixer=rr=0.5:gg=0.5:bb=0.5,tpad=stop_mode=clone:stop_duration=${seconds},trim=0:${seconds},setpts=PTS-STARTPTS[bg]`)
   }
   else {
     f.push(`color=c=0x08070a:s=${frame.width}x${frame.height}:r=${frame.fps}:d=${seconds}[bg]`)

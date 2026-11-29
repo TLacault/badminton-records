@@ -2,6 +2,7 @@ import type { BreakInput, DerivedMatch, Side, Span } from '../badminton'
 import type { BoardState, PublishSettings } from './types'
 import type { Chapter } from './text'
 import { highlightSpans, playbackAt, withoutBreaks } from '../badminton'
+import { NO_ADJUST, readAdjust } from '../reel/adjust'
 
 /** Lengths of the rendered pieces; the compositions in brand/video/ are built to these. */
 export const INTRO_SECONDS = 6
@@ -65,6 +66,7 @@ export function defaultSettings(): PublishSettings {
     thumbnail: { lines: [null, null], show: [true, true] },
     title: null,
     description: null,
+    adjust: { ...NO_ADJUST },
   }
 }
 
@@ -79,6 +81,7 @@ export function readSettings(raw: unknown): PublishSettings {
     // The family and template always follow the match type now; older rows may still carry an override.
     thumbnail: { lines: r.thumbnail?.lines ?? base.thumbnail.lines, show: r.thumbnail?.show ?? base.thumbnail.show },
     keepBreaks: Array.isArray(r.keepBreaks) ? r.keepBreaks : [],
+    adjust: readAdjust(r.adjust),
   }
 }
 

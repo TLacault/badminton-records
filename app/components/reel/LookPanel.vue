@@ -113,6 +113,8 @@ function pick(id: TransitionId) {
       </p>
     </div>
 
+    <AdminAdjustPanel :model-value="project.adjust" @update:model-value="adjust => emit('patch', { adjust })" />
+
     <div class="grid grid-cols-2 gap-3">
       <label class="block">
         <span class="label">{{ $t('reel.resolution') }}</span>

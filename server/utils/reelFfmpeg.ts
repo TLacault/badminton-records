@@ -1,5 +1,5 @@
 import type { ReelClip, ReelProject } from '~~/shared/reel'
-import { activeClips, FRAME_IN_SECONDS, outSeconds, SHORT_FRAME, showsScoreboard } from '~~/shared/reel'
+import { activeClips, adjustFilter, FRAME_IN_SECONDS, outSeconds, SHORT_FRAME, showsScoreboard } from '~~/shared/reel'
 
 /**
  * The render, as an argv.
@@ -125,6 +125,8 @@ function videoChain(
 
   const grade = GRADE_FILTERS[clip.grade]
   if (grade) steps.push(grade)
+  const adjust = adjustFilter(project.adjust)
+  if (adjust) steps.push(adjust)
 
   steps.push(
     `scale=${width}:${height}:force_original_aspect_ratio=increase`,

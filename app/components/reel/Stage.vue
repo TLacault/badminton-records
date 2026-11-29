@@ -3,7 +3,7 @@ import type { ReelProject, TimelinePiece } from '~~/shared/reel'
 import type { PieceMedia, ReelControls } from '~/composables/useReelPlayback'
 import { Pause, Play, SkipBack, SkipForward, Volume2, VolumeX } from '@lucide/vue'
 import type { BoardState } from '~~/shared/publish'
-import { FRAME_IN_SECONDS, SHORT_FRAME, showsScoreboard } from '~~/shared/reel'
+import { adjustCss, FRAME_IN_SECONDS, SHORT_FRAME, showsScoreboard } from '~~/shared/reel'
 
 /**
  * The preview.
@@ -141,7 +141,7 @@ const GRADE_CSS: Record<string, string> = {
 }
 
 const frameStyle = computed(() => ({
-  filter: GRADE_CSS[clip.value?.grade ?? 'none'] || 'none',
+  filter: [GRADE_CSS[clip.value?.grade ?? 'none'], adjustCss(props.project.adjust)].filter(Boolean).join(' ') || 'none',
   transform: `scale(${clip.value?.zoom ?? 1})`,
 }))
 

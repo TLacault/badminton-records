@@ -218,6 +218,18 @@ export default {
     guide: { title: "Ce guide", body: "C'est tout pour la visite. Ce bouton la relance quand vous en avez besoin." },
   },
 
+  adjust: {
+    title: "Image",
+    hint: "Sur tout le film. L'aperçu est proche ; le rendu est exact.",
+    reset: "Réinitialiser",
+    exposure: "Exposition",
+    contrast: "Contraste",
+    midtones: "Tons moyens",
+    saturation: "Saturation",
+    vibrance: "Vibrance",
+    warmth: "Chaleur",
+    sharpness: "Netteté",
+  },
   reel: {
     eyebrow: "Montage des temps forts",
     title: "Clip",

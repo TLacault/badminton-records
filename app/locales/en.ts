@@ -221,6 +221,18 @@ export default {
     guide: { title: "This guide", body: "That's the tour. This button brings it back whenever you need it." },
   },
 
+  adjust: {
+    title: "Picture",
+    hint: "On the whole film. The preview is close; the render is exact.",
+    reset: "Reset",
+    exposure: "Exposure",
+    contrast: "Contrast",
+    midtones: "Midtones",
+    saturation: "Saturation",
+    vibrance: "Vibrance",
+    warmth: "Warmth",
+    sharpness: "Sharpness",
+  },
   reel: {
     eyebrow: "Highlight cutter",
     title: "Clip",

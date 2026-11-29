@@ -1,6 +1,7 @@
 import type { BreakInput, RallyState } from '../badminton/types'
 import type { GradeId, ReelClip, ReelProject, RenderSegment, TransitionId } from './types'
 import { highlightSpans } from '../badminton/playback'
+import { NO_ADJUST } from './adjust'
 import { DEFAULT_DETAILS } from './types'
 
 /**
@@ -65,6 +66,7 @@ export function emptyProject(): ReelProject {
     scoreboard: { portrait: false, landscape: true },
     thumbnail: { lines: [null, null], show: [true, true] },
     description: null,
+    adjust: { ...NO_ADJUST },
   }
 }
 

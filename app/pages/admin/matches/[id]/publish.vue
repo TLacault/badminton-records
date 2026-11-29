@@ -3,7 +3,8 @@ import type { Database, Json } from '~/types/database.types'
 import type { BreakInput, MatchConfig, MatchFormat, Side, Slot } from '~~/shared/badminton'
 import type { MatchInfo, RenderRequest } from '~~/shared/publish'
 import type { ReelJob } from '~~/shared/reel'
-import { ChevronDown, Clapperboard, Copy, Download, Eye, Film, Flag, Gauge, Image as ImageIcon, Redo2, RotateCcw, Scissors, Sliders, Type, Undo2, Zap } from '@lucide/vue'
+import { adjustCss } from '~~/shared/reel'
+import { ChevronDown, Clapperboard, Copy, Download, Eye, Film, Flag, Gauge, Image as ImageIcon, Palette, Redo2, RotateCcw, Scissors, Sliders, Type, Undo2, Zap } from '@lucide/vue'
 import { deriveMatch } from '~~/shared/badminton'
 import {
   buildEdit,
@@ -238,6 +239,7 @@ function request(draft: boolean, height?: number): RenderRequest | null {
     corner: settings.value.scoreboardCorner,
     sides,
     crop: settings.value.crop,
+    adjust: settings.value.adjust,
     outputHeight: (height ?? settings.value.outputHeight) as RenderRequest['outputHeight'],
     draft,
     title: title.value,
@@ -295,9 +297,10 @@ defineExpose({
   },
 })
 
-const tab = ref<'edit' | 'thumbnail' | 'text' | 'export'>('edit')
+const tab = ref<'edit' | 'look' | 'thumbnail' | 'text' | 'export'>('edit')
 const TABS = [
   { id: 'edit', label: 'Edit', icon: Scissors },
+  { id: 'look', label: 'Look', icon: Palette },
   { id: 'thumbnail', label: 'Thumbnail', icon: ImageIcon },
   { id: 'text', label: 'Text', icon: Type },
   { id: 'export', label: 'Export', icon: Sliders },
@@ -340,6 +343,7 @@ const heights = [null, 2160, 1440, 1080, 720] as const
             ref="player"
             :src="source.url.value"
             class="absolute inset-0 h-full w-full object-contain"
+            :style="{ filter: adjustCss(settings.adjust) || undefined }"
             controls
             playsinline
             @loadedmetadata="onMeta"
@@ -496,6 +500,10 @@ const heights = [null, 2160, 1440, 1080, 720] as const
         </div>
 
         <!-- Thumbnail -->
+        <div v-else-if="tab === 'look'" class="mt-5">
+          <AdminAdjustPanel v-model="settings.adjust" />
+        </div>
+
         <div v-else-if="tab === 'thumbnail'" class="mt-5 flex flex-col gap-4">
           <PublishThumbnailCanvas :template="template" :lines="lines" :colour="family.colour" :match-id="matchId" :file-stem="`thumbnail-${matchId.slice(0, 8)}`" />
           <div v-for="i in [0, 1] as const" :key="i">

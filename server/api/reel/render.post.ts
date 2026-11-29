@@ -2,7 +2,7 @@ import type { BoardState } from '~~/shared/publish'
 import type { ReelBrand, ReelProject } from '~~/shared/reel'
 import { rename, rm, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
-import { activeClips, emptyProject, GRADES, ORIENTATIONS, showsScoreboard, SPEEDS, TRANSITIONS } from '~~/shared/reel'
+import { activeClips, emptyProject, GRADES, ORIENTATIONS, readAdjust, showsScoreboard, SPEEDS, TRANSITIONS } from '~~/shared/reel'
 import { hasHyperframes, reelBrand, sanitiseBrand, scoreboardStills } from '../../utils/publish'
 import { stillsList } from '../../utils/publishFfmpeg'
 import {
@@ -89,6 +89,7 @@ function sanitise(raw: Partial<ReelProject>): ReelProject {
       fps: (Number(raw.output?.fps) === 30 ? 30 : 60) as 30 | 60,
       matchAudio: clamp(raw.output?.matchAudio, 0, 2, 0.35),
     },
+    adjust: readAdjust(raw.adjust),
   }
 }
 

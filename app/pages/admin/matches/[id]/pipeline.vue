@@ -369,6 +369,22 @@ async function start() {
   }
 }
 
+/** One video's render (the raw downloaded first if needed), without starting the rest of the chain. */
+async function renderOnly(id: StepId) {
+  if (active.value) return
+  active.value = true
+  pauseAsked.value = false
+  try {
+    if (step(id).status === 'done') redo(id)
+    if (step('download').status !== 'done') await launch(byId.download)
+    if (step('download').status === 'done' && !pauseAsked.value) await launch(byId[id])
+  }
+  finally {
+    active.value = false
+    pauseAsked.value = false
+  }
+}
+
 function pause() {
   pauseAsked.value = true
   wakeAll()
@@ -888,6 +904,21 @@ const TONE = {
             <div v-if="(!byId[id].human && (step(id).status === 'running' || step(id).status === 'done')) || (liveFor(id) && liveFor(id)!.state !== 'error')" class="mt-2 h-1 overflow-hidden rounded-full bg-bg-deep">
               <div class="h-full rounded-full bg-gradient-to-r from-brand to-accent transition-[width] duration-500 ease-brand" :style="{ width: `${Math.max(2, progressOf(id) * 100)}%` }" />
             </div>
+
+            <!-- This video alone, without starting the chain. -->
+            <button
+              v-if="!active && (id === 'yt-render' || id === 'hl-render') && step(id).status !== 'running' && !liveFor(id)"
+              type="button"
+              class="btn btn-sm btn-ghost mt-2 w-full"
+              :disabled="step('tag').status !== 'done' || !match?.youtube_video_id"
+              :title="step('tag').status !== 'done' ? 'Tag the match first' : `Render the ${d.label} video only${step('download').status === 'done' ? '' : ' (downloads the raw first)'}`"
+              @click="renderOnly(id)"
+            >
+              <Play :size="13" aria-hidden="true" /> {{ step(id).status === 'done' ? 'Render again' : 'Render' }}
+            </button>
+            <NuxtLink v-else-if="!active && id === 'sh-make' && step(id).status !== 'waiting' && !liveFor(id)" :to="OPEN[id]!.to" class="btn btn-sm btn-ghost mt-2 w-full">
+              Pick &amp; render in the Shorts tool
+            </NuxtLink>
 
             <!-- Your turn: where to go. -->
             <NuxtLink v-if="step(id).status === 'waiting' && OPEN[id] && !liveFor(id)" :to="OPEN[id]!.to" class="btn btn-sm btn-primary mt-2 w-full">

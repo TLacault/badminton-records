@@ -104,26 +104,29 @@ export async function importChannel(opts: {
     // without a type prints nothing above the player and has to be fixed by hand.
     const { data: freePlay } = await client.from('match_types').select('id').eq('slug', 'free-play').maybeSingle()
     const { error } = await client.from('matches').insert(
-      fresh.map(v => ({
-        title: v.title,
-        played_on: v.publishedAt.slice(0, 10),
-        youtube_video_id: v.videoId,
-        youtube_channel_id: channelId,
-        youtube_title: v.title,
-        video_kind: videoKindOf(v.title, v.privacy),
-        // The raw match goes up unlisted and is the one whose timestamps the
-        // tags use: the scoreboard is on for it, off for everything else.
-        show_scoreboard: v.privacy === 'unlisted',
-        youtube_published_at: v.publishedAt,
-        youtube_thumbnail_url: v.thumbnailUrl,
-        youtube_duration_seconds: v.durationSeconds,
-        imported_at: new Date().toISOString(),
-        // Lands visible and untagged; the admin hides the odd one by hand.
-        visibility: 'public',
-        tagging_status: 'untagged',
-        match_type_id: freePlay?.id ?? null,
-        created_by: userId,
-      })),
+      fresh.map((v) => {
+        const kind = videoKindOf(v.title, v.privacy)
+        return {
+          title: v.title,
+          played_on: v.publishedAt.slice(0, 10),
+          youtube_video_id: v.videoId,
+          youtube_channel_id: channelId,
+          youtube_title: v.title,
+          video_kind: kind,
+          // The raw match goes up unlisted and is the one whose timestamps the
+          // tags use: the scoreboard is on for it, off for everything else.
+          show_scoreboard: v.privacy === 'unlisted',
+          youtube_published_at: v.publishedAt,
+          youtube_thumbnail_url: v.thumbnailUrl,
+          youtube_duration_seconds: v.durationSeconds,
+          imported_at: new Date().toISOString(),
+          // The raw stays private on the site (its edit, highlights and Shorts are what people watch); the cuts land public.
+          visibility: kind === 'raw' ? 'private' : 'public',
+          tagging_status: 'untagged',
+          match_type_id: freePlay?.id ?? null,
+          created_by: userId,
+        }
+      }),
     )
     if (error) throw createError({ statusCode: 500, statusMessage: error.message })
   }
@@ -144,8 +147,9 @@ export async function importChannel(opts: {
  * does not see unlisted or private uploads, which would all look deleted),
  * and only once videos.list confirms it: the uploads playlist can lag behind
  * a fresh upload. A copy (edit, highlights, Shorts) holds nothing but YouTube
- * data and goes, so the pipeline reopens its upload step; the raw recording
- * holds the tags, so it stays, hidden, with the YouTube-owned columns cleared.
+ * data and goes, so the pipeline reopens its upload step; so does a raw with
+ * nothing tagged on it. A tagged raw holds the tags, so it stays, hidden, with
+ * the YouTube-owned columns cleared.
  */
 async function dropRemoved(client: Parameters<typeof importChannel>[0]['client'], candidates: string[], auth: YouTubeAuth) {
   if (!candidates.length) return 0
@@ -153,8 +157,17 @@ async function dropRemoved(client: Parameters<typeof importChannel>[0]['client']
   const gone = candidates.filter(id => !still.has(id))
   if (!gone.length) return 0
   const { data: rows } = await client.from('matches').select('id, video_kind').in('youtube_video_id', gone)
-  const copies = (rows ?? []).filter(r => r.video_kind !== 'raw').map(r => r.id)
-  const raws = (rows ?? []).filter(r => r.video_kind === 'raw').map(r => r.id)
+  const rawIds = (rows ?? []).filter(r => r.video_kind === 'raw').map(r => r.id)
+  const tagged = new Set<string>()
+  if (rawIds.length) {
+    const [{ data: rallies }, { data: breaks }] = await Promise.all([
+      client.from('rallies').select('match_id').in('match_id', rawIds),
+      client.from('match_breaks').select('match_id').in('match_id', rawIds),
+    ])
+    for (const r of [...(rallies ?? []), ...(breaks ?? [])]) tagged.add(r.match_id)
+  }
+  const copies = (rows ?? []).filter(r => r.video_kind !== 'raw' || !tagged.has(r.id)).map(r => r.id)
+  const raws = rawIds.filter(id => tagged.has(id))
   if (copies.length) {
     const { error } = await client.from('matches').delete().in('id', copies)
     if (error) throw createError({ statusCode: 500, statusMessage: error.message })

@@ -1,3 +1,5 @@
+import type { Adjust } from './adjust'
+
 /**
  * The Reel — a highlight compilation cut from a tagged match.
  *
@@ -138,6 +140,8 @@ export interface ReelProject {
   thumbnail: { lines: [string | null, string | null], show: [boolean, boolean] }
   /** The upload description; null = generated. The upload title is `name`. */
   description: string | null
+  /** Picture correction on every shot, over its look (missing in older projects: read through readAdjust). */
+  adjust?: Adjust
 }
 
 /** A segment as the renderer sees it: source in/out plus its length on screen. */
