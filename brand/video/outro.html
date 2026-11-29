@@ -29,17 +29,18 @@
   .row .set.won { opacity: 1; color: var(--c); }
   .row.loser .name { opacity: .55; }
 
-  /* End screen: Tim drags YouTube's elements onto these frames once, then imports them. */
+  /* End screen: Tim drags YouTube's elements onto these frames once, then imports them.
+     Sized on Studio's video tile at 1920×1080 (624×351, measured); each frame sits 8 px outside its tile. */
   #end { position: absolute; inset: 0; }
-  #e-logo { position: absolute; left: 50%; top: 48px; height: 130px; margin-left: -65px; }
+  #e-logo { position: absolute; left: 495px; top: 90px; height: 130px; }
   .frame { position: absolute; border: 8px solid var(--c); box-sizing: border-box; }
   #sub { left: 400px; top: 440px; width: 320px; height: 320px; border-radius: 50%; }
-  #v1 { left: 1000px; top: 236px; width: 576px; height: 324px; }
-  #v2 { left: 1000px; top: 640px; width: 576px; height: 324px; }
+  #v1 { left: 984px; top: 192px; width: 640px; height: 367px; }
+  #v2 { left: 984px; top: 612px; width: 640px; height: 367px; }
   .label { position: absolute; font: italic 700 36px/1 "Poppins BR"; letter-spacing: 3px; }
   #l-sub { left: 400px; width: 320px; top: 790px; text-align: center; }
-  #l-v1 { left: 1000px; top: 190px; }
-  #l-v2 { left: 1000px; top: 594px; }
+  #l-v1 { left: 992px; top: 146px; }
+  #l-v2 { left: 992px; top: 568px; }
   #e-thanks { position: absolute; left: 140px; top: 260px; width: 840px; text-align: center; font: italic 900 96px/0.9 "Barlow Condensed BR"; text-transform: uppercase; }
   #e-thanks span { color: var(--c); }
 </style>
