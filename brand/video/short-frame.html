@@ -3,6 +3,7 @@
   lang="fr"
   data-composition-variables='[
     {"id":"colour","type":"color","label":"Family colour","default":"#cb2543"},
+    {"id":"family","type":"string","label":"Family kit (assets/<family>/: tournois, interclub, jeux_libres)","default":"tournois"},
     {"id":"mode","type":"string","label":"in = the bands build in (cut at 1.4 s, reversed before the outro); ambient = the 8 s loop behind the clips; still","default":"ambient"},
     {"id":"tag","type":"string","label":"Family tag","default":"TOURNOIS"},
     {"id":"event","type":"string","label":"Event line","default":"TOURNOIS DES VENDANGES 2026"},
@@ -29,8 +30,8 @@
    * off screen at both ends) of slow floating motes, soft glows and a light
    * running along the window's edges. mode=in: the bands building in over 1.4 s
    * and landing exactly on the loop's first frame.
-   * The background is the jumping player from brand/thumbnail/background.png,
-   * cropped 9:16 (assets/portrait-bg.jpg) and darkened.
+   * The background is the jumping player from brand/families/<family>/background.png,
+   * cropped 9:16 (assets/<family>/portrait-bg.jpg) and darkened.
    */
   #root { position: relative; width: 1080px; height: 1920px; overflow: hidden; background: #08070a; --c: #cb2543; color: #fff; }
   .full { position: absolute; inset: 0; }
@@ -60,7 +61,7 @@
 </head>
 <body>
 <div id="root" data-composition-id="short-frame" data-start="0" data-duration="8" data-width="1080" data-height="1920" data-fps="30">
-  <div id="bg-wrap" class="full"><img id="bg" class="full" src="assets/portrait-bg.jpg" alt=""></div>
+  <div id="bg-wrap" class="full"><img id="bg" class="full" src="assets/tournois/portrait-bg.jpg" data-family="portrait-bg.jpg" alt=""></div>
   <div id="shade" class="full"></div>
   <div class="slash" id="sl1" style="left:-80px;top:-40px;width:120px;height:600px;opacity:.9"></div>
   <div class="slash" id="sl2" style="left:70px;top:-40px;width:26px;height:600px;opacity:.5"></div>
@@ -75,7 +76,7 @@
     <div id="motes"></div>
   </div>
 
-  <div id="brand"><img id="logo" src="assets/logo.png" alt=""><div id="word">Badminton <span class="red">Records</span></div></div>
+  <div id="brand"><img id="logo" src="assets/tournois/logo.png" data-family="logo.png" alt=""><div id="word">Badminton <span class="red">Records</span></div></div>
   <div id="event" data-var-text="event">TOURNOIS DES VENDANGES 2026</div>
   <div id="detail" data-var-text="detail">DOUBLES HOMMES • QUARTS DE FINALE</div>
   <div id="versus"><span id="s1" data-var-text="s1">TIM &amp; ADRIEN</span><span id="vs">VS</span><span id="s2" data-var-text="s2" style="color:var(--c)">THOMAS &amp; ANTHONY</span></div>
@@ -93,6 +94,8 @@
   const v = (window.__hyperframes && window.__hyperframes.getVariables && window.__hyperframes.getVariables()) || {};
   const root = document.getElementById("root");
   if (v.colour) root.style.setProperty("--c", v.colour);
+  // The family kit (brand/families/build.sh): its background and logo, in its colour.
+  document.querySelectorAll("img[data-family]").forEach(function (img) { img.src = "assets/" + (v.family || "tournois") + "/" + img.dataset.family; });
   for (const id of ["event", "detail", "place"]) {
     if (id in v && !String(v[id]).trim()) document.getElementById(id).style.display = "none";
   }

@@ -5,7 +5,7 @@ import type { BoardState } from '~~/shared/publish'
 import type { ReelBrand, ReelJob, ReelMusic, ReelProject } from '~~/shared/reel'
 import { Copy, Image as ImageIcon, Music, Redo2, RotateCcw, Scissors, Sliders, Smartphone, Sparkles, Undo2 } from '@lucide/vue'
 import { deriveMatch } from '~~/shared/badminton'
-import { boardAt, boardChanges, boardKey, cardText, clipDescription, clipEditMap, clipTitle, defaultThumbnailLines, defaultTitle, familyOf, matchResult, sideName, SITE_URL } from '~~/shared/publish'
+import { boardAt, boardChanges, boardKey, cardText, clipDescription, clipEditMap, clipTitle, defaultThumbnailLines, defaultTitle, FAMILIES, familyOf, matchResult, sideName, SITE_URL } from '~~/shared/publish'
 import {
   clipFromRally,
   clipsFromHighlights,
@@ -38,14 +38,14 @@ import {
  * Highlights (landscape: every starred point in a row) or Shorts (portrait: a
  * few shots under music). Two projects, saved apart, never sharing clips.
  */
-const props = defineProps<{ orientation: 'portrait' | 'landscape' }>()
+const props = defineProps<{ orientation: 'portrait' | 'landscape', /** The pipeline's match (a session runs several); else the route's. */ matchId?: string }>()
 /** The film's name, in titles, descriptions and the render map. */
 const format = computed(() => (props.orientation === 'landscape' ? 'Highlights' : 'Shorts') as 'Highlights' | 'Shorts')
 
 const { t } = useI18n()
 const client = useSupabaseClient<Database>()
 const route = useRoute()
-const matchId = route.params.id as string
+const matchId = props.matchId ?? route.params.id as string
 
 const { project, patch, addClips, updateClip, removeClip, moveClip, sortClips, undo, canUndo, redo, canRedo, reset, download: saveProject, openFile } = useReelProject(matchId, props.orientation)
 const { caps, canRender, refresh: refreshCapabilities } = useReelCapabilities()
@@ -283,7 +283,7 @@ const thumbLines = computed(() => [0, 1]
   .filter(i => project.value.thumbnail.show[i])
   .map(i => (project.value.thumbnail.lines[i] ?? thumbDefaults.value[i]!).toUpperCase())
   .filter(Boolean))
-const thumbTemplate = computed(() => family.value?.template ?? 'jeux_libres.png')
+const thumbTemplate = computed(() => family.value?.template ?? FAMILIES.jeux_libres.template)
 
 function patchThumbnail(change: Partial<ReelProject['thumbnail']>) {
   patch({ thumbnail: { ...project.value.thumbnail, ...change } })

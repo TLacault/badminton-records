@@ -6,15 +6,15 @@ export interface Family {
   /** Printed on the template's tag and in titles. */
   label: string
   colour: string
-  /** File in brand/thumbnail/. */
+  /** The 16:9 thumbnail template, in brand/ (the family kit: brand/families/<id>/). */
   template: string
 }
 
-/** Colours sampled from Tim's templates in brand/thumbnail/. */
+/** Colours sampled from Tim's templates in brand/families/. */
 export const FAMILIES: Record<FamilyId, Family> = {
-  tournois: { id: 'tournois', label: 'Tournois', colour: '#cb2543', template: 'tournois.png' },
-  interclub: { id: 'interclub', label: 'Interclub', colour: '#537eff', template: 'interclub.png' },
-  jeux_libres: { id: 'jeux_libres', label: 'Jeux libres', colour: '#9f53ff', template: 'jeux_libres.png' },
+  tournois: { id: 'tournois', label: 'Tournois', colour: '#cb2543', template: 'families/tournois/template.png' },
+  interclub: { id: 'interclub', label: 'Interclub', colour: '#537eff', template: 'families/interclub/template.png' },
+  jeux_libres: { id: 'jeux_libres', label: 'Jeux libres', colour: '#9f53ff', template: 'families/jeux_libres/template.png' },
 }
 
 /** match_types.slug → family. Unknown and missing types are free play. */

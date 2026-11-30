@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import type { Database } from '~/types/database.types'
 import type { ListRow } from '~/utils/videoFilters'
-import { CircleCheck, CircleDashed, Clapperboard, Eye, EyeOff, MapPin, RefreshCw, Settings2, SlidersHorizontal, Smartphone, Sparkles, Tag, Timer, TriangleAlert, Video } from '@lucide/vue'
+import { CircleCheck, CircleDashed, Clapperboard, Eye, EyeOff, MapPin, RefreshCw, Settings2, SlidersHorizontal, Smartphone, Sparkles, Tag, Timer, TriangleAlert, Video, Workflow } from '@lucide/vue'
 import { LIST_SELECT, withSource } from '~/utils/matchSummary'
 import { isHomePlayer } from '~/utils/players'
 import { groupBySession, splitKinds } from '~/utils/sessions'
@@ -163,15 +163,20 @@ async function setTaggingStatus(id: string, next: string) {
         </p>
       </div>
 
-      <button
-        data-testid="yt-import"
-        :disabled="importing"
-        class="btn btn-ghost"
-        @click="importFromYouTube"
-      >
-        <RefreshCw :size="15" :class="importing ? 'animate-spin' : ''" aria-hidden="true" />
-        {{ importing ? 'Importing…' : 'Import from YouTube' }}
-      </button>
+      <div class="flex flex-wrap gap-2">
+        <NuxtLink :to="`/admin/sessions/${new Date().toLocaleDateString('sv')}`" class="btn btn-ghost" title="Upload today's recordings and run every match's pipeline from one screen">
+          <Workflow :size="15" aria-hidden="true" /> New session
+        </NuxtLink>
+        <button
+          data-testid="yt-import"
+          :disabled="importing"
+          class="btn btn-ghost"
+          @click="importFromYouTube"
+        >
+          <RefreshCw :size="15" :class="importing ? 'animate-spin' : ''" aria-hidden="true" />
+          {{ importing ? 'Importing…' : 'Import from YouTube' }}
+        </button>
+      </div>
     </div>
 
     <p
@@ -210,9 +215,14 @@ async function setTaggingStatus(id: string, next: string) {
         <!-- Sticky, like the public library: on a long evening the date stays
              overhead while you scan. Offset by the admin header's height. -->
         <header class="sticky top-14 z-10 -mx-2 mb-3 border-b border-line bg-bg/85 px-2 py-2 backdrop-blur-xl">
-          <h2 class="font-display text-lg font-bold uppercase tracking-wide text-ink">
-            <template v-if="session.eventName">{{ session.eventName }} · </template>{{ formatDateLong(session.date) }}
-          </h2>
+          <div class="flex items-center justify-between gap-3">
+            <h2 class="font-display text-lg font-bold uppercase tracking-wide text-ink">
+              <template v-if="session.eventName">{{ session.eventName }} · </template>{{ formatDateLong(session.date) }}
+            </h2>
+            <NuxtLink v-if="session.date" :to="`/admin/sessions/${session.date}`" class="btn btn-sm btn-ghost" title="Every match of this day in one pipeline">
+              <Workflow :size="13" aria-hidden="true" /> Session pipeline
+            </NuxtLink>
+          </div>
           <ul class="mt-0.5 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-ink-muted">
             <li class="inline-flex items-center gap-1.5">
               <Clapperboard :size="12" class="text-accent" aria-hidden="true" />

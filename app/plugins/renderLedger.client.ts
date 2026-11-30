@@ -43,6 +43,12 @@ export default defineNuxtPlugin(() => {
     }
     if (localStorage.getItem(storageKey) === null) return // another tab took it
     localStorage.removeItem(storageKey)
+    if (job?.error === 'Cancelled') {
+      // Stopped on purpose: nothing failed, the video is simply not rendered.
+      const { [key]: _, ...rest } = live.value
+      live.value = rest
+      return
+    }
     if (job?.state === 'error') {
       live.value[key] = { state: 'error', progress: null, message: job.error ?? 'The render failed' }
       return

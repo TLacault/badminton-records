@@ -10,6 +10,9 @@ import { CACHE_DIR, OUT_DIR } from './reel'
  * folder (`<kind>.json`), so that once the video is on YouTube the folder and
  * the render are both deleted.
  */
+/** Recordings the session screen offers to upload as raws. */
+export const VIDEO_FILE = /\.(?:mp4|mov|m4v|mkv|avi|webm)$/i
+
 export const UPLOAD_DIR = join(CACHE_DIR, 'upload')
 export const UPLOAD_KINDS = ['match', 'highlights', 'shorts'] as const
 export type UploadKind = typeof UPLOAD_KINDS[number]

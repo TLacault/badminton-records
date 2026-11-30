@@ -3,6 +3,7 @@
   lang="fr"
   data-composition-variables='[
     {"id":"colour","type":"color","label":"Family colour","default":"#cb2543"},
+    {"id":"family","type":"string","label":"Family kit (assets/<family>/: tournois, interclub, jeux_libres)","default":"tournois"},
     {"id":"tag","type":"string","label":"Family tag","default":"TOURNOIS"},
     {"id":"highlights","type":"string","label":"Word under the brand (HIGHLIGHTS / SHORTS)","default":"HIGHLIGHTS"},
     {"id":"event","type":"string","label":"Event line","default":"TOURNOIS DES VENDANGES 2026"},
@@ -58,7 +59,7 @@
 </head>
 <body>
 <div id="root" data-composition-id="short-intro" data-start="0" data-duration="6.5" data-width="1080" data-height="1920" data-fps="30">
-  <div id="bg-wrap" class="full"><img id="bg" src="assets/portrait-bg.jpg" alt=""></div>
+  <div id="bg-wrap" class="full"><img id="bg" src="assets/tournois/portrait-bg.jpg" data-family="portrait-bg.jpg" alt=""></div>
   <div id="shade" class="full"></div>
 
   <div id="slashes" class="full" data-layout-allow-overflow data-layout-ignore>
@@ -69,7 +70,7 @@
   </div>
 
   <div id="brand">
-    <img id="logo" src="assets/logo.png" alt="">
+    <img id="logo" src="assets/tournois/logo.png" data-family="logo.png" alt="">
     <div id="word"><span id="w1">Badminton</span><br><span id="w2" class="red">Records</span></div>
     <div id="hl" data-layout-allow-overflow>
       <div id="hl-line"></div>
@@ -100,6 +101,8 @@
   const v = (window.__hyperframes && window.__hyperframes.getVariables && window.__hyperframes.getVariables()) || {};
   const root = document.getElementById("root");
   if (v.colour) root.style.setProperty("--c", v.colour);
+  // The family kit (brand/families/build.sh): its background and logo, in its colour.
+  document.querySelectorAll("img[data-family]").forEach(function (img) { img.src = "assets/" + (v.family || "tournois") + "/" + img.dataset.family; });
   const details = String(v.details ?? "0") === "1";
   // The word under the brand names the film: SHORTS for a Short.
   const word = String(v.highlights ?? "").trim();

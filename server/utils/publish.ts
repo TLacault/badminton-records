@@ -7,7 +7,7 @@ import { createHash } from 'node:crypto'
 import { mkdir, readdir, readFile, rename, rm, unlink, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { promisify } from 'node:util'
-import { INTRO_SECONDS, OUTRO_SECONDS } from '~~/shared/publish'
+import { FAMILIES, INTRO_SECONDS, OUTRO_SECONDS } from '~~/shared/publish'
 import { bodyArgs, bodyWindows, introArgs, joinArgs, outputFrame, outroArgs, piecesList, segmentsIn, stillsIn, stillsList } from './publishFfmpeg'
 import { CACHE_DIR, exists, run } from './reel'
 
@@ -65,6 +65,10 @@ async function hyperframes(
   report: Report,
   extra: string[] = [],
 ): Promise<string> {
+  // The family kit (background, logo) follows the colour, which every caller already sends.
+  if (variables.colour && !variables.family) {
+    variables = { ...variables, family: Object.values(FAMILIES).find(f => f.colour === variables.colour)?.id ?? 'tournois' }
+  }
   // The template's own text is in the key: editing brand/video/*.html redraws instead of serving the old cut.
   const template = await readFile(join(VIDEO_DIR, `${composition}.html`), 'utf8')
   const key = createHash('sha1').update(JSON.stringify([composition, template, variables, format, extra, 2])).digest('hex').slice(0, 16)

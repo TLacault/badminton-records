@@ -18,3 +18,10 @@ Hand-made (never overwritten): `logo.png` (= `png/logo.png`), `png/logo-mono-cri
 
 Palette: ink `#08070a` · logo crimson `#cb2543` (app crimson `#ba0925`) · dark crimson `#6a182a` · white. Type: Barlow Condensed
 Black/ExtraBold Italic (`fonts/`, SIL OFL), the app's display face. Text in the SVGs is outlined, no font needed.
+
+## Match-type kits (`families/<id>/`: `tournois`, `interclub`, `jeux_libres`)
+
+Per type, drawn by hand: `background.png` (2560×1440), `logo.png` (the mark in the type's colour), `template.png`
+(the 16:9 YouTube thumbnail; the app draws the bands on it), `example.png` (reference only). `bash brand/families/build.sh`
+writes what the video templates load: `video/assets/<id>/{background.jpg, portrait-bg.jpg, logo.png}`. The intro,
+outro, Shorts frame and stings pick the kit from the type's colour (`family` variable, set by the server).

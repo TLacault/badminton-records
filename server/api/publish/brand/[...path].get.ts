@@ -8,7 +8,7 @@ import { join, normalize } from 'node:path'
  * vertical cover), only these file types.
  */
 const ROOT = join(process.cwd(), 'brand')
-const ALLOWED = /^(thumbnail\/[\w-]+\.png|fonts\/[\w-]+\.ttf|video\/assets\/[\w-]+\.(png|jpg))$/
+const ALLOWED = /^(families\/[\w-]+\/template\.png|fonts\/[\w-]+\.ttf|video\/assets\/[\w-]+\/[\w-]+\.(png|jpg))$/
 const TYPES: Record<string, string> = { png: 'image/png', jpg: 'image/jpeg', ttf: 'font/ttf' }
 
 export default defineEventHandler(async (event) => {

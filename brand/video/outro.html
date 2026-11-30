@@ -3,6 +3,7 @@
   lang="fr"
   data-composition-variables='[
     {"id":"colour","type":"color","label":"Family colour","default":"#cb2543"},
+    {"id":"family","type":"string","label":"Family kit (assets/<family>/: tournois, interclub, jeux_libres)","default":"tournois"},
     {"id":"s1","type":"string","label":"Side 1","default":"TIM & ADRIEN"},
     {"id":"s2","type":"string","label":"Side 2","default":"THOMAS & ANTHONY"},
     {"id":"sets","type":"string","label":"Set scores (21-17,19-21)","default":"21-17,19-21,21-15"},
@@ -57,7 +58,7 @@
   </div>
 
   <div id="end">
-    <img id="e-logo" src="assets/logo.png" alt="">
+    <img id="e-logo" src="assets/tournois/logo.png" data-family="logo.png" alt="">
     <div id="e-thanks">Merci <span>d'avoir regardé</span></div>
     <div class="frame" id="sub"></div>
     <div class="frame" id="v1"></div>
@@ -72,6 +73,8 @@
   const v = (window.__hyperframes && window.__hyperframes.getVariables && window.__hyperframes.getVariables()) || {};
   const root = document.getElementById("root");
   if (v.colour) root.style.setProperty("--c", v.colour);
+  // The family kit (brand/families/build.sh): its background and logo, in its colour.
+  document.querySelectorAll("img[data-family]").forEach(function (img) { img.src = "assets/" + (v.family || "tournois") + "/" + img.dataset.family; });
   if ("detail" in v && !String(v.detail).trim()) document.getElementById("r-detail").style.display = "none";
 
   // Set columns, built once from the scores; the winner of each set is lit.

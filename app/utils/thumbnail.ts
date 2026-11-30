@@ -3,7 +3,7 @@
  * (+ HIGHLIGHTS under the logo, for a clip).
  *
  * Every number is measured off his hand-made examples in
- * brand/thumbnail/example/ (2560×1440): the template already carries the
+ * brand/families/<id>/example.png (2560×1440): the template already carries the
  * frame, the family tag and the logo, so this only adds what changes per video.
  */
 
@@ -292,21 +292,25 @@ export interface ThumbnailSpec {
   tag?: string
 }
 
-let portraitAssets: Promise<[HTMLImageElement, HTMLImageElement]> | null = null
+const portraitAssets = new Map<string, Promise<[HTMLImageElement, HTMLImageElement]>>()
 const templates = new Map<string, Promise<HTMLImageElement>>()
 
 /** Draws a thumbnail on `canvas` (sized by the caller: THUMB_* or VTHUMB_*). */
 export async function renderThumbnail(canvas: HTMLCanvasElement, spec: ThumbnailSpec) {
   await loadThumbnailFont('/api/publish/brand/fonts/Poppins-BoldItalic.ttf')
   const ctx = canvas.getContext('2d')!
+  // A kit saved before the family kits moved names its template 'jeux_libres.png'.
+  if (!spec.template.includes('/')) spec = { ...spec, template: `families/${spec.template.replace(/\.png$/, '')}/template.png` }
   if (spec.vertical) {
     await loadWordmarkFont('/api/publish/brand/fonts/BarlowCondensed-BlackItalic.ttf')
-    portraitAssets ??= Promise.all([loadImage('/api/publish/brand/video/assets/portrait-bg.jpg'), loadImage('/api/publish/brand/video/assets/logo.png')])
-    const [bg, logo] = await portraitAssets
+    // The family's kit: its template sits in brand/families/<id>/, its video assets in brand/video/assets/<id>/.
+    const id = spec.template.split('/')[1] ?? 'tournois'
+    if (!portraitAssets.has(id)) portraitAssets.set(id, Promise.all([loadImage(`/api/publish/brand/video/assets/${id}/portrait-bg.jpg`), loadImage(`/api/publish/brand/video/assets/${id}/logo.png`)]))
+    const [bg, logo] = await portraitAssets.get(id)!
     drawVerticalThumbnail(ctx, bg, logo, spec.tag ?? '', spec.lines, spec.colour, spec.highlights ?? '')
   }
   else {
-    if (!templates.has(spec.template)) templates.set(spec.template, loadImage(`/api/publish/brand/thumbnail/${spec.template}`))
+    if (!templates.has(spec.template)) templates.set(spec.template, loadImage(`/api/publish/brand/${spec.template}`))
     drawThumbnail(ctx, await templates.get(spec.template)!, spec.lines, spec.colour, spec.highlights ?? '')
   }
 }

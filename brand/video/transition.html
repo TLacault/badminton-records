@@ -3,6 +3,7 @@
   lang="fr"
   data-composition-variables='[
     {"id":"colour","type":"color","label":"Family colour","default":"#cb2543"},
+    {"id":"family","type":"string","label":"Family kit (assets/<family>/: tournois, interclub, jeux_libres)","default":"tournois"},
     {"id":"kind","type":"enum","label":"Kind","default":"set","options":[{"value":"set","label":"End of set"},{"value":"break","label":"Break"}]},
     {"id":"title","type":"string","label":"Title","default":"FIN DU SET 1"},
     {"id":"score","type":"string","label":"Score","default":"21 – 17"},
@@ -33,7 +34,7 @@
     <div class="slash" id="c" style="left:-200px;width:160px;background:var(--c)"></div>
   </div>
   <div id="card">
-    <img id="logo" src="assets/logo.png" alt="">
+    <img id="logo" src="assets/tournois/logo.png" data-family="logo.png" alt="">
     <div id="title" data-var-text="title">FIN DU SET 1</div>
     <div id="score" data-var-text="score">21 – 17</div>
     <div id="names" data-var-text="names">TIM &amp; ADRIEN · THOMAS &amp; ANTHONY</div>
@@ -44,6 +45,8 @@
   const v = (window.__hyperframes && window.__hyperframes.getVariables && window.__hyperframes.getVariables()) || {};
   const root = document.getElementById("root");
   if (v.colour) root.style.setProperty("--c", v.colour);
+  // The family kit (brand/families/build.sh): its background and logo, in its colour.
+  document.querySelectorAll("img[data-family]").forEach(function (img) { img.src = "assets/" + (v.family || "tournois") + "/" + img.dataset.family; });
   const isSet = (v.kind || "set") === "set";
   if (!isSet) for (const id of ["title", "score", "names"]) document.getElementById(id).style.display = "none";
 

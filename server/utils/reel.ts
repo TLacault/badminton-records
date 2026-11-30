@@ -186,6 +186,8 @@ export interface Job {
   finishedAt: number | null
   /** Its tools are frozen (SIGSTOP) until resumed. */
   paused: boolean
+  /** Stopped by Tim: its tools are killed and any tool it starts next fails at once. */
+  cancelled?: boolean
 }
 
 const jobs = new Map<string, Job>()
@@ -196,6 +198,37 @@ const currentJob = new AsyncLocalStorage<Job>()
 /** The tools each job has running now, to pause and resume. */
 const tools = new Map<string, Set<ChildProcess>>()
 
+/** A job's tool and everything it started (its process group). */
+function signal(child: ChildProcess, sig: NodeJS.Signals) {
+  try {
+    process.kill(-child.pid!, sig)
+  }
+  catch {
+    child.kill(sig)
+  }
+}
+
+/**
+ * Stops a job for good: its tools are thawed and killed, the job fails with
+ * "Cancelled" and its key is free for a new render at once. Pieces it already
+ * wrote stay on disk (the next render of the same edit skips them).
+ */
+export function cancelJob(id: string): Job | null {
+  const job = jobs.get(id)
+  if (!job || job.state !== 'running') return job ?? null
+  job.cancelled = true
+  job.paused = false
+  for (const child of tools.get(id) ?? []) {
+    signal(child, 'SIGCONT')
+    signal(child, 'SIGKILL')
+  }
+  job.state = 'error'
+  job.error = 'Cancelled'
+  job.finishedAt = Date.now()
+  for (const [key, value] of byKey) if (value === id) byKey.delete(key)
+  return job
+}
+
 /**
  * Freezes or thaws a job's running tools in place: ffmpeg stops mid-frame and
  * carries on from there, nothing is lost or redone. A tool the job starts
@@ -205,7 +238,7 @@ export function pauseJob(id: string, paused: boolean): Job | null {
   const job = jobs.get(id)
   if (!job || job.state !== 'running') return job ?? null
   job.paused = paused
-  for (const child of tools.get(id) ?? []) child.kill(paused ? 'SIGSTOP' : 'SIGCONT')
+  for (const child of tools.get(id) ?? []) signal(child, paused ? 'SIGSTOP' : 'SIGCONT')
   return job
 }
 
@@ -267,12 +300,14 @@ export function startJob(
     if (message) job.message = message
   }))
     .then((result) => {
+      if (job.cancelled) return
       job.state = 'done'
       job.progress = 1
       job.result = result
       job.finishedAt = Date.now()
     })
     .catch((cause: unknown) => {
+      if (job.cancelled) return
       job.state = 'error'
       job.error = cause instanceof Error ? cause.message : String(cause)
       job.finishedAt = Date.now()
@@ -295,12 +330,14 @@ export function run(
   totalSeconds?: number,
 ): Promise<void> {
   return new Promise((resolve, reject) => {
-    const child = spawn(binary, args, { stdio: ['ignore', 'pipe', 'pipe'] })
     const job = currentJob.getStore()
+    if (job?.cancelled) return reject(new Error('Cancelled'))
+    // Its own process group, so pause and cancel reach what it starts too (HyperFrames' Chrome).
+    const child = spawn(binary, args, { stdio: ['ignore', 'pipe', 'pipe'], detached: !!job })
     if (job) {
       if (!tools.has(job.id)) tools.set(job.id, new Set())
       tools.get(job.id)!.add(child)
-      if (job.paused) child.kill('SIGSTOP')
+      if (job.paused) signal(child, 'SIGSTOP')
       child.on('close', () => tools.get(job.id)?.delete(child))
     }
     let tail = ''

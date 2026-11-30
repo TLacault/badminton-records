@@ -32,8 +32,10 @@ import {
  */
 definePageMeta({ middleware: 'admin', layout: 'admin', wide: true, matchTool: 'publish', pageTransition: false })
 
+// Mounted by the pipeline (a session runs several matches) or routed.
+const props = defineProps<{ matchId?: string }>()
 const route = useRoute()
-const matchId = route.params.id as string
+const matchId = props.matchId ?? route.params.id as string
 const client = useSupabaseClient<Database>()
 
 const { data: bundle } = await useAsyncData(`publish-${matchId}`, async () => {
