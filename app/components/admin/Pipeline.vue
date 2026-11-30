@@ -36,7 +36,7 @@ const { data: match, refresh: refreshMatch } = await useAsyncData(`pipeline-${ma
 
 /** The videos already linked to this raw, for the docks' pictures and links. */
 const { data: linkedVideos, refresh: refreshLinked } = await useAsyncData(`pipeline-linked-${matchId}`, async () => {
-  const { data } = await client.from('matches').select('id, video_kind, youtube_video_id, youtube_title, youtube_thumbnail_url').eq('source_match_id', matchId)
+  const { data } = await client.from('matches').select('id, video_kind, youtube_video_id, youtube_title, youtube_thumbnail_url, youtube_published_at').eq('source_match_id', matchId)
   return data ?? []
 })
 const linkedOf = (kind: KitKind) => linkedVideos.value?.find(v => v.video_kind === kind) ?? null
@@ -244,13 +244,15 @@ async function uploaded(kind: KitKind) {
   if (kit || note.videoId) {
     // This render's video, by its id or its title: another video of the same kind linked earlier does not count.
     const query = client.from('matches').select('id, source_match_id').neq('id', matchId).limit(1)
-    const { data } = await (note.videoId ? query.eq('youtube_video_id', note.videoId) : query.eq('youtube_title', kit!.title.trim()))
+    // By title only a video put up after this render: a same-titled one linked
+    // earlier (same pair, same day) is not it.
+    const { data } = await (note.videoId ? query.eq('youtube_video_id', note.videoId) : query.eq('youtube_title', kit!.title.trim()).gte('youtube_published_at', new Date(kit!.at - 60_000).toISOString()))
     const row = data?.[0]
     if (!row) return false
     if (row.source_match_id !== matchId) await client.from('matches').update({ source_match_id: matchId }).eq('id', row.id)
   }
   await refreshLinked()
-  if (!linkedOf(kind)) return false
+  if (!onChannel(kind)) return false
   await cleanUp(kind)
   refreshNuxtData('admin-match-nav')
   return true
@@ -263,7 +265,7 @@ async function uploaded(kind: KitKind) {
  */
 async function cleanUp(kind: KitKind) {
   await $fetch(`/api/pipeline/${matchId}/${kind}`, { method: 'DELETE' }).catch(() => {})
-  if ((['match', 'highlights', 'shorts'] as const).every(k => linkedOf(k) || !included(k)) && source.cached.value) await source.forget().catch(() => {})
+  if ((['match', 'highlights', 'shorts'] as const).every(k => onChannel(k) || !included(k)) && source.cached.value) await source.forget().catch(() => {})
 }
 
 // ── What is already true ────────────────────────────────────────────────────
@@ -279,7 +281,8 @@ const onChannel = (kind: KitKind) => {
   const v = linkedOf(kind)
   if (!v) return false
   if (notes.value[kind]?.videoId) return v.youtube_video_id === notes.value[kind]!.videoId
-  return !!kits.value[kind] && v.youtube_title?.trim() === kits.value[kind]!.title.trim()
+  const kit = kits.value[kind]
+  return !!kit && v.youtube_title?.trim() === kit.title.trim() && !!v.youtube_published_at && Date.parse(v.youtube_published_at) >= kit.at - 60_000
 }
 const FACT: Record<StepId, () => boolean> = {
   'download': () => source.cached.value,
@@ -300,7 +303,8 @@ function syncFacts() {
     if (s.upload && st.status === 'done' && Array.isArray(linkedVideos.value) && !linkedOf(s.upload)) {
       set(s.id, { status: 'todo' })
       const render = s.after[0]!
-      if (!kits.value[s.upload] && step(render).status === 'done') set(render, { status: 'todo', since: Date.now() })
+      // Linked meant cleaned up: the render is gone with it.
+      if (step(render).status === 'done') set(render, { status: 'todo', since: Date.now() })
       continue
     }
     if (st.status !== 'todo' && st.status !== 'error') continue
@@ -447,7 +451,9 @@ onMounted(() => {
     syncFacts()
     trackPace()
     // Uploads are looked for every minute even while the chain is paused: they are Tim's to do whenever.
-    if (++ticks % 20 || active.value) return
+    if (++ticks % 20) return
+    await checkRendersOnDisk()
+    if (active.value) return
     for (const s of STEPS) {
       const st = step(s.id)
       if (!s.upload || (st.status !== 'todo' && st.status !== 'error')) continue
@@ -659,8 +665,23 @@ async function deleteSource() {
 
 // ── Upload to YouTube ───────────────────────────────────────────────────────
 
+/**
+ * A render marked done whose file is no longer in its upload folder (cleaned
+ * up, deleted by hand) is to do again rather than an upload that cannot start.
+ */
+async function checkRendersOnDisk() {
+  // The raw too: deleted by a cleanup or by hand, the next render downloads it again.
+  if (step('download').status === 'done' && !source.cached.value && !source.downloading.value) set('download', { status: 'todo', since: Date.now() })
+  for (const s of STEPS) {
+    const render = s.upload && s.after[0]!
+    if (!render || step(render).status !== 'done' || step(s.id).status === 'done' || step(s.id).status === 'running' || pendingRender(matchId, s.upload!)) continue
+    const note = await readNote(s.upload!)
+    if (!note.video && !note.videoId && !note.uploadJob) set(render, { status: 'todo', since: Date.now() })
+  }
+}
+
 /** The folder's note on the server: the upload in flight, the video id once up. */
-interface UploadNote { uploadJob: string | null, videoId: string | null }
+interface UploadNote { uploadJob: string | null, videoId: string | null, video?: boolean }
 const notes = ref<Partial<Record<KitKind, UploadNote>>>({})
 
 /** Re-reads the channel now: new uploads come in, deleted ones go, and the steps follow. */
@@ -719,16 +740,24 @@ async function autoUpload(kind: KitKind) {
   if (!note.videoId) {
     const alive = note.uploadJob && await $fetch<{ state: string }>(`/api/reel/job/${note.uploadJob}`).then(j => j.state === 'running', () => false)
     let jobId = alive ? note.uploadJob! : null
-    if (!jobId) {
-      const kit = kits.value[kind]
-      if (!kit) throw new Error('Nothing rendered to upload')
-      const { job } = await $fetch<{ job: { id: string } }>(`/api/pipeline/${matchId}/${kind}/upload`, {
-        method: 'POST',
-        body: { title: kit.title.slice(0, 100), description: uploadDescription(kind), privacy: 'public', madeForKids: false },
-      })
-      jobId = job.id
+    const send = async () => {
+      if (!jobId) {
+        const kit = kits.value[kind]
+        if (!kit) throw new Error('Nothing rendered to upload')
+        const { job } = await $fetch<{ job: { id: string } }>(`/api/pipeline/${matchId}/${kind}/upload`, {
+          method: 'POST',
+          body: { title: kit.title.slice(0, 100), description: uploadDescription(kind), privacy: 'public', madeForKids: false },
+        })
+        jobId = job.id
+      }
+      await followUpload(kind, jobId)
     }
-    await followUpload(kind, jobId)
+    // One upload at a time across every match and tab, alongside the renders.
+    if (navigator.locks && !jobId) {
+      uploads.value = { ...uploads.value, [kind]: { state: 'running', progress: 0, message: 'Waiting for the upload before it' } }
+      await navigator.locks.request('ust-upload', send)
+    }
+    else await send()
     if (uploads.value[kind]?.state === 'error') throw new Error(uploads.value[kind]!.message)
   }
   return waitFor(() => uploaded(kind), 60_000)
