@@ -251,13 +251,12 @@ async function setTaggingStatus(id: string, next: string) {
             class="relative flex flex-wrap items-center gap-4 rounded-2xl p-3 glass transition-[border-color] duration-200 hover:border-accent/30"
           >
             <!--
-              The whole row opens the video, as the site shows it, under the
-              admin bar (its versions on the left, the tools on the right). A
-              stretched link: the row also holds the menu, which an anchor
+              The whole row opens the match's pipeline (a cut opens its raw's).
+              A stretched link: the row also holds the menu, which an anchor
               cannot contain.
             -->
             <NuxtLink
-              :to="`/admin/matches/${m.id}`"
+              :to="`/admin/matches/${m.source_match_id ?? m.id}/pipeline`"
               class="absolute inset-0 rounded-2xl"
               :aria-label="`Open ${title}`"
             />

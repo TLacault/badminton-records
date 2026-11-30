@@ -978,6 +978,11 @@ const TONE = {
               Pick &amp; render in the Shorts tool
             </NuxtLink>
 
+            <!-- The tagger, any time (the "your turn" button below takes over while the chain waits on it). -->
+            <NuxtLink v-if="id === 'tag' && step(id).status !== 'waiting'" :to="OPEN.tag!.to" class="btn btn-sm btn-ghost mt-2 w-full">
+              <Tag :size="13" aria-hidden="true" /> {{ step(id).status === 'done' ? 'Edit the tags' : 'Open the Tagger' }}
+            </NuxtLink>
+
             <!-- Your turn: where to go. -->
             <NuxtLink v-if="step(id).status === 'waiting' && OPEN[id] && !liveFor(id)" :to="OPEN[id]!.to" class="btn btn-sm btn-primary mt-2 w-full">
               Open the {{ OPEN[id]!.label }}
