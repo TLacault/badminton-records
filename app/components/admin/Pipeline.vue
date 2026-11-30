@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import type { Database } from '~/types/database.types'
 import type { KitKind, RenderNote } from '~/utils/pipelineKit'
-import { BellRing, Check, CircleAlert, Clapperboard, Copy, Download, ExternalLink, Film, FolderOpen, LoaderCircle, Pause, Play, RefreshCw, RotateCcw, Smartphone, Square, Trash2, Sparkles, Tag, Upload, Workflow } from '@lucide/vue'
+import { BellRing, Check, CircleAlert, Clapperboard, Copy, Download, ExternalLink, Film, FolderOpen, LoaderCircle, Pause, Play, RefreshCw, RotateCcw, Smartphone, Square, Trash2, Sparkles, Tag, Upload, Wand2, Workflow } from '@lucide/vue'
 import type { ThumbnailSpec } from '~/utils/thumbnail'
 import { thumbnailFiles } from '~/utils/thumbnail'
 import { emptyProject } from '~~/shared/reel'
@@ -360,6 +360,12 @@ async function launch(s: Step) {
     set(s.id, result === false ? { ...step(s.id), status: 'todo' } : { status: 'done', since: step(s.id).since })
   }
   catch (cause) {
+    // Stopped with Cancel (the tool can see the job fail before the ledger does): to do, not failed.
+    if (errorText(cause) === 'Cancelled') {
+      if (RENDER_KIND[s.id]) cancelled.delete(RENDER_KIND[s.id]!)
+      set(s.id, { status: 'todo', since: step(s.id).since })
+      return
+    }
     set(s.id, { status: 'error', message: errorText(cause) })
     notify(`${DOCK_OF[s.id].label} · ${s.label} failed: ${errorText(cause)}`)
   }
@@ -425,7 +431,7 @@ onMounted(() => {
     if (saved) {
       // Nothing runs after a reload: a step caught mid-way starts over.
       for (const s of Object.values(saved.steps ?? {}) as StepState[]) {
-        if (s.status === 'running' || s.status === 'waiting') s.status = 'todo'
+        if (s.status === 'running' || s.status === 'waiting' || (s.status === 'error' && s.message === 'Cancelled')) s.status = 'todo'
       }
       state.value = saved
     }
@@ -500,10 +506,10 @@ if (!props.compact) useHead({ title: computed(() => `${turns.value ? '● ' : ac
 // ── Docks ───────────────────────────────────────────────────────────────────
 
 const DOCKS = [
-  { id: 'raw', label: 'Raw', icon: Film, steps: ['download', 'tag'] as StepId[], kind: null },
-  { id: 'match', label: 'YouTube', icon: Clapperboard, steps: ['yt-render', 'yt-upload'] as StepId[], kind: 'match' as const },
-  { id: 'highlights', label: 'Highlights', icon: Sparkles, steps: ['hl-render', 'hl-upload'] as StepId[], kind: 'highlights' as const },
-  { id: 'shorts', label: 'Shorts', icon: Smartphone, steps: ['sh-make', 'sh-upload'] as StepId[], kind: 'shorts' as const },
+  { id: 'raw', label: 'Raw', icon: Film, steps: ['download', 'tag'] as StepId[], kind: null, tool: { path: '/tag', label: 'Tagger' } },
+  { id: 'match', label: 'YouTube', icon: Clapperboard, steps: ['yt-render', 'yt-upload'] as StepId[], kind: 'match' as const, tool: { path: '/publish', label: 'YouTube tool' } },
+  { id: 'highlights', label: 'Highlights', icon: Sparkles, steps: ['hl-render', 'hl-upload'] as StepId[], kind: 'highlights' as const, tool: { path: '/highlights', label: 'Highlights tool' } },
+  { id: 'shorts', label: 'Shorts', icon: Smartphone, steps: ['sh-make', 'sh-upload'] as StepId[], kind: 'shorts' as const, tool: { path: '/shorts', label: 'Shorts tool' } },
 ]
 type Dock = typeof DOCKS[number]
 const DOCK_OF = Object.fromEntries(DOCKS.flatMap(d => d.steps.map(id => [id, d]))) as Record<StepId, Dock>
@@ -823,6 +829,9 @@ const TONE = {
         </NuxtLink>
       </template>
       <template #actions>
+        <NuxtLink v-if="compact" :to="`/admin/matches/${matchId}/pipeline`" class="btn btn-sm btn-ghost">
+          <Workflow :size="14" aria-hidden="true" /> Open pipeline
+        </NuxtLink>
         <span v-if="pullNote" class="text-xs text-ink-subtle" role="status">{{ pullNote }}</span>
         <button v-if="!compact" type="button" class="btn btn-sm btn-ghost" :disabled="pulling" @click="pullFromYouTube">
           <RefreshCw :size="14" :class="pulling ? 'animate-spin' : ''" aria-hidden="true" /> {{ pulling ? 'Pulling…' : 'Pull from YouTube' }}
@@ -877,6 +886,13 @@ const TONE = {
         <div class="flex items-center gap-2 px-3.5 pt-3">
           <component :is="d.icon" :size="15" class="text-accent" aria-hidden="true" />
           <h2 class="flex-1 font-display text-sm font-bold uppercase tracking-[0.1em]">{{ d.label }}</h2>
+          <NuxtLink
+            :to="`/admin/matches/${matchId}${d.tool.path}`"
+            class="flex min-h-7 items-center gap-1 rounded-lg border border-line px-2 font-display text-[0.625rem] font-semibold uppercase tracking-[0.08em] text-ink-muted transition-colors duration-150 hover:border-accent/60 hover:text-ink"
+            :title="`Open the ${d.tool.label}`"
+          >
+            <Wand2 :size="12" aria-hidden="true" /> Tool
+          </NuxtLink>
           <label v-if="d.kind" class="flex cursor-pointer items-center gap-1.5 text-[0.6875rem] text-ink-subtle" :title="included(d.kind) ? 'Leave this video out of the chain' : 'Make this video in the chain'">
             <input type="checkbox" class="size-3.5 accent-[var(--ui-accent)]" :checked="included(d.kind)" @change="toggleSkip(d.kind)">
             In the chain
