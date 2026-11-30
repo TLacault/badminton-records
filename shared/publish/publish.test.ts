@@ -83,6 +83,15 @@ describe('buildEdit', () => {
     expect(plan.transitions).toHaveLength(2)
   })
 
+  it('cuts a break between points with no sting', () => {
+    const derived = deriveMatch(CONFIG, rallies())
+    const breaks: BreakInput[] = [{ idx: 0, startsAtSeconds: 12, endsAtSeconds: 18 }]
+    const plan = buildEdit({ derived, breaks, sourceDuration: 100, settings: defaultSettings() })
+    expect(plan.segments[0]).toEqual({ from: 0, to: 12 })
+    expect(plan.transitions.every(t => t.kind === 'set')).toBe(true)
+    expect(plan.transitions.some(t => t.at < 12)).toBe(false)
+  })
+
   it('keeps a break the editor asked to keep', () => {
     const derived = deriveMatch(CONFIG, rallies(60))
     const breaks: BreakInput[] = [{ idx: 0, startsAtSeconds: 32, endsAtSeconds: 88 }]

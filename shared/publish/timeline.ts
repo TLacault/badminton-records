@@ -182,11 +182,14 @@ export function buildEdit(input: {
       // and whose next rally starts at or after it.
       const end = setEnds.find(e => !claimed.has(e.set.number) && e.at <= gapFrom + 0.01
         && (states.find(r => r.idx === e.set.lastRallyIdx! + 1)?.endsAtSeconds ?? Infinity) + off >= gapTo)
-      if (end) claimed.add(end.set.number)
+      // A break between points is a plain cut; only a set end gets the sting and its score.
+      if (!end) continue
+      claimed.add(end.set.number)
       transitions.push({
         at: Math.max(0, out(gapTo) - TRANSITION_SECONDS / 2),
-        kind: end ? 'set' : 'break',
-        ...(end ? { setNumber: end.set.number, score: end.set.score } : {}),
+        kind: 'set',
+        setNumber: end.set.number,
+        score: end.set.score,
       })
     }
     for (const e of setEnds) {
