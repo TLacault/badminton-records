@@ -10,6 +10,7 @@ import { promisify } from 'node:util'
 import { FAMILIES, INTRO_SECONDS, OUTRO_SECONDS } from '~~/shared/publish'
 import { bodyArgs, bodyWindows, introArgs, joinArgs, outputFrame, outroArgs, piecesList, segmentsIn, stillsIn, stillsList } from './publishFfmpeg'
 import { CACHE_DIR, exists, run } from './reel'
+import { HDR_TO_SDR, isHdr } from './reelFfmpeg'
 
 const exec = promisify(execFile)
 
@@ -37,7 +38,7 @@ export async function sourceFacts(path: string): Promise<SourceFacts> {
   const { stdout } = await exec('ffprobe', ['-v', 'error', '-print_format', 'json', '-show_format', '-show_streams', path], { maxBuffer: 8 << 20 })
   const parsed = JSON.parse(stdout) as {
     format?: { duration?: string }
-    streams?: { codec_type?: string, width?: number, height?: number, r_frame_rate?: string }[]
+    streams?: { codec_type?: string, width?: number, height?: number, r_frame_rate?: string, color_transfer?: string }[]
   }
   const video = parsed.streams?.find(s => s.codec_type === 'video')
   if (!video?.width || !video.height) throw new Error('The source has no video stream')
@@ -49,6 +50,7 @@ export async function sourceFacts(path: string): Promise<SourceFacts> {
     fps,
     duration: Number(parsed.format?.duration ?? 0) || 0,
     hasAudio: (parsed.streams ?? []).some(s => s.codec_type === 'audio'),
+    hdr: isHdr(video.color_transfer),
   }
 }
 
@@ -170,7 +172,8 @@ export async function renderPublish(req: RenderRequest, source: SourceFacts, rep
   const enc = { draft: req.draft }
   const frame = outputFrame(source, req.crop, req.draft ? Math.min(req.outputHeight ?? 720, 720) : req.outputHeight)
   const whoosh = join(AUDIO_DIR, 'whoosh.wav')
-  const adjust = adjustFilter(req.adjust)
+  // HDR first: the correction is judged on the SDR picture.
+  const adjust = [source.hdr && HDR_TO_SDR, adjustFilter(req.adjust)].filter(Boolean).join(',')
   const pieces: string[] = []
   const { plan } = req
 

@@ -222,7 +222,7 @@ export default {
     title: "Image",
     hint: "Sur tout le film. L'aperçu est proche ; le rendu est exact.",
     reset: "Réinitialiser",
-    exposure: "Exposition",
+    exposure: "Luminosité",
     contrast: "Contraste",
     midtones: "Tons moyens",
     saturation: "Saturation",

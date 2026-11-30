@@ -1,5 +1,6 @@
 import type { ReelCapabilities } from '~~/shared/reel'
 import type { MediaFacts } from './reelFfmpeg'
+import { isHdr } from './reelFfmpeg'
 import type { ChildProcess } from 'node:child_process'
 import { AsyncLocalStorage } from 'node:async_hooks'
 import { execFile, spawn } from 'node:child_process'
@@ -114,13 +115,14 @@ export async function probe(path: string): Promise<MediaFacts> {
 
   const parsed = JSON.parse(stdout) as {
     format?: { duration?: string }
-    streams?: { codec_type?: string }[]
+    streams?: { codec_type?: string, color_transfer?: string }[]
   }
 
   return {
     path,
     duration: Number(parsed.format?.duration ?? 0) || 0,
     hasAudio: (parsed.streams ?? []).some(s => s.codec_type === 'audio'),
+    hdr: isHdr(parsed.streams?.find(s => s.codec_type === 'video')?.color_transfer),
   }
 }
 

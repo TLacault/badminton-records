@@ -23,6 +23,7 @@ export interface SourceFacts extends Frame {
   path: string
   duration: number
   hasAudio: boolean
+  hdr?: boolean
 }
 
 export interface Encode { draft: boolean }

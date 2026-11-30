@@ -242,7 +242,7 @@ describe('edit maps', () => {
 })
 
 describe('picture adjust', async () => {
-  const { adjustFilter, adjustCss, readAdjust } = await import('../reel/adjust')
+  const { adjustFilter, adjustCss, readAdjust, NO_ADJUST: NO_ADJUST_FOR_TEST } = await import('../reel/adjust')
   it('is nothing when nothing is moved, and clamps what it reads', () => {
     expect(adjustFilter(undefined)).toBe('')
     expect(adjustCss(null)).toBe('')
@@ -250,7 +250,8 @@ describe('picture adjust', async () => {
   })
   it('maps the sliders onto ffmpeg', () => {
     expect(adjustFilter({ exposure: 0.2, contrast: 0, midtones: 0, saturation: 0.3, vibrance: 0.5, warmth: 1, sharpness: 0.5 }))
-      .toBe('eq=brightness=0.05:saturation=1.3,vibrance=intensity=0.5,colortemperature=temperature=5000,unsharp=5:5:0.75')
+      .toBe('eq=saturation=1.3,lutyuv=y=maxval+(val-maxval)*0.92:u=(minval+maxval)/2+(val-(minval+maxval)/2)*0.92:v=(minval+maxval)/2+(val-(minval+maxval)/2)*0.92,vibrance=intensity=0.5,colortemperature=temperature=5000,unsharp=5:5:0.75')
+    expect(adjustFilter({ ...NO_ADJUST_FOR_TEST, exposure: -0.5 })).toBe('lutyuv=y=minval+(val-minval)*0.8:u=(minval+maxval)/2+(val-(minval+maxval)/2)*0.8:v=(minval+maxval)/2+(val-(minval+maxval)/2)*0.8')
   })
   it('older settings read with no correction', () => {
     expect(readSettings({}).adjust.exposure).toBe(0)

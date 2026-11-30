@@ -225,7 +225,7 @@ export default {
     title: "Picture",
     hint: "On the whole film. The preview is close; the render is exact.",
     reset: "Reset",
-    exposure: "Exposure",
+    exposure: "Luminosity",
     contrast: "Contrast",
     midtones: "Midtones",
     saturation: "Saturation",

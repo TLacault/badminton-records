@@ -15,7 +15,18 @@ export interface MediaFacts {
   path: string
   duration: number
   hasAudio: boolean
+  /** PQ or HLG video (a phone's HDR, kept by YouTube): tone-mapped before anything else. */
+  hdr?: boolean
 }
+
+/**
+ * HDR (BT.2020, PQ/HLG) to the BT.709 SDR every render writes. Without it the
+ * picture comes out grey and flat. Hable at a 203-nit reference white matches
+ * what YouTube shows for the same upload.
+ */
+export const HDR_TO_SDR = 'zscale=t=linear:npl=203,format=gbrpf32le,zscale=p=bt709,tonemap=hable:desat=0,zscale=t=bt709:m=bt709:r=tv,format=yuv420p'
+
+export const isHdr = (transfer?: string) => transfer === 'smpte2084' || transfer === 'arib-std-b67'
 
 export interface RenderInputs {
   project: ReelProject
@@ -113,8 +124,10 @@ function videoChain(
   project: ReelProject,
   width: number,
   height: number,
+  hdr = false,
 ): string {
   const steps: string[] = ['setpts=PTS-STARTPTS']
+  if (hdr) steps.push(HDR_TO_SDR)
 
   if (clip.speed !== 1) steps.push(`setpts=${round(1 / clip.speed)}*PTS`)
   if (clip.zoom > 1.001) {
@@ -260,12 +273,12 @@ export function buildRenderPlan(inputs: RenderInputs): RenderPlan {
       args.push('-f', 'concat', '-safe', '0', '-i', list)
       const sb = index++
       filters.push(
-        `[${at}:v]${videoChain(clip, project, width, windowHeight)}[c${i}]`,
+        `[${at}:v]${videoChain(clip, project, width, windowHeight, source.hdr)}[c${i}]`,
         `[${sb}:v]scale=${width}:${windowHeight},format=rgba[s${i}]`,
         `[c${i}][s${i}]overlay=0:0:eof_action=repeat,format=yuv420p[${out}]`,
       )
     }
-    else filters.push(`[${at}:v]${videoChain(clip, project, width, windowHeight)}[${out}]`)
+    else filters.push(`[${at}:v]${videoChain(clip, project, width, windowHeight, source.hdr)}[${out}]`)
     if (portrait && frame) {
       // One looped input per clip, cut to its length: a single split frame
       // would buffer every picture until the last clip asks for it.

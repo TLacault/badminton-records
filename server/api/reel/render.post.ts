@@ -137,7 +137,7 @@ export default defineEventHandler(async (event) => {
 
   // Named after the edit rather than after the moment: exporting the same reel
   // twice is a download, not a re-render.
-  const name = renderName({ project, brand, boards, source: source.duration, music: musicFacts?.duration ?? null })
+  const name = renderName({ project, brand, boards, source: source.duration, hdr: source.hdr, music: musicFacts?.duration ?? null })
   const outputPath = join(OUT_DIR, `${name}.mp4`)
   const partPath = join(OUT_DIR, `${name}.part.mp4`)
 
