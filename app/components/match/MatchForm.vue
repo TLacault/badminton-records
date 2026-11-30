@@ -17,6 +17,7 @@ import {
   Users,
 } from '@lucide/vue'
 import { PLAYER_INFO_FIELDS, rosterRows } from '~/utils/players'
+import { familyForType } from '~~/shared/publish'
 import { TAGGING_STATES } from '~/utils/taggingStatus'
 
 const props = defineProps<{ matchId: string | null }>()
@@ -132,17 +133,67 @@ else {
     = matchTypes.value?.find(t => t.slug === DEFAULT_MATCH_TYPE)?.id ?? null
 }
 
+const NO_ID = '00000000-0000-0000-0000-000000000000'
+const DEFAULT_VENUE = 'Talence'
+
+/** Players already in the session's other matches: offered first in every slot. */
+const sessionPlayers = ref<string[]>([])
+
 /**
- * One day of filming is nearly always one event: a match with no event name
- * takes the one already filled in on another match played the same day.
+ * One day of filming is nearly always one event, one hall and the same few
+ * players: a match takes the event name and an away venue already filled in on
+ * another match played the same day, and its slots offer that day's players.
  */
 watch(() => form.played_on, async (day) => {
-  if (!day || form.event_name?.trim()) return
-  const { data } = await client.from('matches').select('event_name')
-    .eq('played_on', day).not('event_name', 'is', null).neq('id', props.matchId ?? '00000000-0000-0000-0000-000000000000').limit(1)
-  const name = data?.[0]?.event_name
+  sessionPlayers.value = []
+  if (!day) return
+  const { data } = await client.from('matches').select('event_name, venue, match_players(player_id)')
+    .eq('played_on', day).eq('video_kind', 'raw').neq('id', props.matchId ?? NO_ID)
+  const others = data ?? []
+  sessionPlayers.value = [...new Set(others.flatMap(m => m.match_players.map(p => p.player_id)))]
+  const name = others.find(m => m.event_name)?.event_name
   if (name && !form.event_name?.trim()) form.event_name = name
+  const away = others.find(m => m.venue && m.venue !== DEFAULT_VENUE)?.venue
+  if (away && (!form.venue || form.venue === DEFAULT_VENUE) && form.tagging_status === 'untagged') form.venue = away
 }, { immediate: true })
+
+/**
+ * A venue changed here is the whole session's: the same day's raws still on
+ * the default and not tagged yet follow it.
+ */
+let savedVenue = form.venue
+async function spreadVenue() {
+  if (form.venue === savedVenue || !form.played_on || !form.venue?.trim()) return
+  savedVenue = form.venue
+  await client.from('matches').update({ venue: form.venue.trim() })
+    .eq('played_on', form.played_on).eq('video_kind', 'raw').eq('tagging_status', 'untagged')
+    .neq('id', props.matchId ?? NO_ID).or(`venue.is.null,venue.eq.${DEFAULT_VENUE}`)
+}
+
+const typeSlug = computed(() => matchTypes.value?.find(t => t.id === form.match_type_id)?.slug ?? null)
+const family = computed(() => familyForType(typeSlug.value))
+
+/** An interclub tie's matches are named by discipline: picking one sets format and category. */
+const INTERCLUB_MATCHES = [
+  { id: 'SH', format: 'singles', category: 'men' },
+  { id: 'SD', format: 'singles', category: 'women' },
+  { id: 'DH', format: 'doubles', category: 'men' },
+  { id: 'DD', format: 'doubles', category: 'women' },
+  { id: 'MX', format: 'doubles', category: 'mixed' },
+] as const
+
+/** House rules (15, capped at 21) or the federation's (21, capped at 30). */
+const SCORE_PROFILES = [
+  { id: '15', label: '15 points', hint: 'cap 21', points_to_win: 15, points_cap: 21 },
+  { id: '21', label: '21 points', hint: 'cap 30', points_to_win: 21, points_cap: 30 },
+] as const
+const scoreProfile = computed(() => SCORE_PROFILES.find(p =>
+  p.points_to_win === form.points_to_win && p.points_cap === form.points_cap && form.win_by === 2)?.id ?? null)
+const customScoring = ref(false)
+function pickProfile(p: typeof SCORE_PROFILES[number]) {
+  Object.assign(form, { win_by: 2, points_to_win: p.points_to_win, points_cap: p.points_cap })
+  customScoring.value = false
+}
 
 // The raw recording is the source: it is never linked to another.
 watch(() => form.video_kind, (kind) => {
@@ -211,6 +262,7 @@ async function autosave() {
 
   const { error: dbError } = await client
     .from('matches').update(payload).eq('id', props.matchId)
+  if (!dbError) await spreadVenue()
 
   if (dbError) {
     saveState.value = 'error'
@@ -422,7 +474,7 @@ const FIELDSET = 'relative rounded-2xl p-5 glass focus-within:z-10 sm:p-6'
         <label class="block">
           <!-- Talence is the default, not a choice: greyed until changed, so an away match is not left at home. -->
           <span class="label flex items-center justify-between">Venue <span v-if="form.venue === 'Talence'" class="normal-case tracking-normal text-ink-subtle">default, change it if away</span></span>
-          <input v-model="form.venue" placeholder="Talence" class="field mt-2" :class="form.venue === 'Talence' ? 'italic text-ink-subtle' : ''">
+          <input v-model="form.venue" placeholder="Talence" class="field mt-2" :class="form.venue === 'Talence' ? 'italic text-ink-subtle' : ''" @focus="form.venue === 'Talence' && ($event.target as HTMLInputElement).select()">
         </label>
         <label class="block md:col-span-2">
           <span class="label">YouTube video ID</span>
@@ -452,7 +504,24 @@ const FIELDSET = 'relative rounded-2xl p-5 glass focus-within:z-10 sm:p-6'
             filmed in 4K at 60fps — untick it for an upload that is not.
           </span>
         </div>
-        <div>
+        <div v-if="family === 'interclub'" class="md:col-span-2">
+          <span class="label">Match</span>
+          <div class="mt-2 grid grid-cols-5 gap-1 rounded-xl border border-line bg-bg-deep p-1">
+            <button
+              v-for="m in INTERCLUB_MATCHES"
+              :key="m.id"
+              type="button"
+              class="min-h-9 rounded-lg font-display text-xs font-semibold uppercase tracking-[0.08em] transition-colors duration-200"
+              :class="form.format === m.format && form.category === m.category ? 'bg-brand text-on-brand' : 'text-ink-muted hover:text-ink'"
+              :aria-pressed="form.format === m.format && form.category === m.category"
+              @click="Object.assign(form, { format: m.format, category: m.category })"
+            >
+              {{ m.id }}
+            </button>
+          </div>
+          <span class="mt-1.5 block text-xs text-ink-subtle">Sets the format and category.</span>
+        </div>
+        <div v-else>
           <span class="label">Format</span>
           <UiSelect v-model="form.format" data-testid="m-format" class="mt-2" label="Format" :options="formatOptions" />
         </div>
@@ -464,11 +533,12 @@ const FIELDSET = 'relative rounded-2xl p-5 glass focus-within:z-10 sm:p-6'
             <NuxtLink to="/admin/match-types" class="text-accent hover:underline">Edit the list</NuxtLink>.
           </span>
         </div>
-        <div>
+        <div v-if="family !== 'interclub'">
           <span class="label">Category</span>
           <UiSelect v-model="form.category" class="mt-2" label="Category" :options="categoryOptions" />
           <span class="mt-1.5 block text-xs text-ink-subtle">With the format: "Doubles hommes" on the YouTube video.</span>
         </div>
+        <template v-if="family === 'tournois'">
         <label class="block">
           <span class="label">Event</span>
           <input v-model="form.event_name" placeholder="Tournois des Vendanges" class="field mt-2">
@@ -479,6 +549,7 @@ const FIELDSET = 'relative rounded-2xl p-5 glass focus-within:z-10 sm:p-6'
           <input v-model="form.round" list="match-rounds" placeholder="Quarts de finale" class="field mt-2">
           <datalist id="match-rounds"><option v-for="r in ROUNDS" :key="r" :value="r" /></datalist>
         </label>
+        </template>
         <div>
           <span class="label">Visibility</span>
           <UiSelect v-model="form.visibility" data-testid="m-visibility" class="mt-2" label="Visibility" :options="visibilityOptions" />
@@ -502,6 +573,7 @@ const FIELDSET = 'relative rounded-2xl p-5 glass focus-within:z-10 sm:p-6'
         :model-value="slotMap"
         :format="form.format"
         :players="players ?? []"
+        :recent="sessionPlayers"
         @select="(slot, playerId) => { slotMap[slot] = playerId }"
         @created="refreshPlayers"
       />
@@ -548,7 +620,42 @@ const FIELDSET = 'relative rounded-2xl p-5 glass focus-within:z-10 sm:p-6'
       <legend class="label px-1">
         Scoring
       </legend>
-      <div class="grid grid-cols-2 gap-4 md:grid-cols-4">
+      <div class="grid grid-cols-2 gap-1 rounded-xl border border-line bg-bg-deep p-1">
+        <button
+          v-for="n in [1, 3]"
+          :key="n"
+          type="button"
+          class="min-h-9 rounded-lg text-sm font-semibold transition-colors duration-200"
+          :class="form.best_of === n ? 'bg-brand text-on-brand' : 'text-ink-muted hover:text-ink'"
+          :aria-pressed="form.best_of === n"
+          @click="form.best_of = n"
+        >
+          {{ n === 1 ? 'One set' : 'Best of 3' }}
+        </button>
+      </div>
+      <div class="mt-2 grid grid-cols-3 gap-1 rounded-xl border border-line bg-bg-deep p-1">
+        <button
+          v-for="p in SCORE_PROFILES"
+          :key="p.id"
+          type="button"
+          class="min-h-11 rounded-lg text-sm font-semibold transition-colors duration-200"
+          :class="scoreProfile === p.id && !customScoring ? 'bg-brand text-on-brand' : 'text-ink-muted hover:text-ink'"
+          :aria-pressed="scoreProfile === p.id && !customScoring"
+          @click="pickProfile(p)"
+        >
+          {{ p.label }} <span class="text-xs font-normal opacity-70">{{ p.hint }}</span>
+        </button>
+        <button
+          type="button"
+          class="min-h-11 rounded-lg text-sm font-semibold transition-colors duration-200"
+          :class="!scoreProfile || customScoring ? 'bg-brand text-on-brand' : 'text-ink-muted hover:text-ink'"
+          :aria-pressed="!scoreProfile || customScoring"
+          @click="customScoring = true"
+        >
+          Custom
+        </button>
+      </div>
+      <div v-if="!scoreProfile || customScoring" class="mt-4 grid grid-cols-2 gap-4 md:grid-cols-4">
         <label class="block">
           <span class="label">Best of</span>
           <input v-model.number="form.best_of" type="number" inputmode="numeric" class="field mt-2 tabular-nums">

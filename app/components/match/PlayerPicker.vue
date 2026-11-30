@@ -8,6 +8,8 @@ const props = defineProps<{
   modelValue: Record<number, string | null>
   format: MatchFormat
   players: Player[]
+  /** Players of the session's other matches, offered first in every slot. */
+  recent?: string[]
 }>()
 
 // Reports the single slot that changed rather than a whole rebuilt object.
@@ -47,6 +49,7 @@ function set(slot: number, value: string | null) {
         :testid="`slot-${slot}`"
         :label="labels[slot]!"
         :players="players"
+        :recent="(recent ?? []).filter(id => !Object.values(modelValue).includes(id))"
         :model-value="modelValue[slot] ?? null"
         @update:model-value="value => set(slot, value)"
         @created="emit('created')"

@@ -14,6 +14,8 @@ const props = defineProps<{
   players: PlayerRow[]
   label: string
   testid?: string
+  /** Players already in another match of the same session: listed first, before typing. */
+  recent?: string[]
 }>()
 
 const emit = defineEmits<{
@@ -52,10 +54,14 @@ const placeholder = computed(() => findPlaceholder(props.players))
  * Without the stand-in, which sits above: listing it twice is noise, and
  * counting it as a hit would mean the MyFFBaD legs below never run.
  */
+const sessionPlayers = computed(() => term.value.trim()
+  ? []
+  : (props.recent ?? []).map(id => props.players.find(p => p.id === id)).filter((p): p is PlayerRow => !!p && p.id !== placeholder.value?.id))
+
 const matches = computed(() => {
   const roster = props.players.filter(p => p.id !== placeholder.value?.id)
   const needle = term.value.trim().toLocaleLowerCase('fr')
-  if (!needle) return roster
+  if (!needle) return roster.filter(p => !sessionPlayers.value.includes(p))
   return roster.filter(p =>
     `${p.first_name} ${p.last_name} ${p.club ?? ''}`
       .toLocaleLowerCase('fr')
@@ -251,8 +257,25 @@ const emptyNote = computed(() => {
       <!-- The roster stays listed once the search widens: you may have gone
            looking for someone else, but the people we already know are still
            the cheapest right answer. -->
+      <template v-if="sessionPlayers.length">
+        <p class="px-3 pb-1 pt-1.5 text-xs uppercase tracking-[0.14em] text-ink-subtle">
+          This session
+        </p>
+        <button
+          v-for="p in sessionPlayers"
+          :key="p.id"
+          type="button"
+          class="flex w-full items-baseline gap-2.5 rounded-lg px-3 py-2.5 text-left text-sm transition-colors duration-150 hover:bg-accent-soft hover:text-accent"
+          :class="p.id === modelValue ? 'text-accent' : 'text-ink'"
+          @click="choose(p.id)"
+        >
+          <span class="font-medium">{{ name(p) }}</span>
+          <span v-if="p.club" class="truncate text-xs text-ink-subtle">{{ p.club }}</span>
+        </button>
+      </template>
+
       <p
-        v-if="stage !== 'local' && matches.length"
+        v-if="(stage !== 'local' || sessionPlayers.length) && matches.length"
         class="px-3 pb-1 pt-1.5 text-xs uppercase tracking-[0.14em] text-ink-subtle"
       >
         On the roster
