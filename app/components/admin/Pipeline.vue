@@ -253,19 +253,8 @@ async function uploaded(kind: KitKind) {
   }
   await refreshLinked()
   if (!onChannel(kind)) return false
-  await cleanUp(kind)
   refreshNuxtData('admin-match-nav')
   return true
-}
-
-/**
- * On YouTube: the upload folder and the render behind it go (gigabytes), and
- * once all three videos are up, the downloaded raw source too. The raw stays
- * on YouTube; download it again to re-render.
- */
-async function cleanUp(kind: KitKind) {
-  await $fetch(`/api/pipeline/${matchId}/${kind}`, { method: 'DELETE' }).catch(() => {})
-  if ((['match', 'highlights', 'shorts'] as const).every(k => onChannel(k) || !included(k)) && source.cached.value) await source.forget().catch(() => {})
 }
 
 // ── What is already true ────────────────────────────────────────────────────
@@ -301,16 +290,13 @@ function syncFacts() {
     // Deleted on YouTube (the import drops its row): the upload is to do again, and
     // the render too once it was cleaned up. Not while the linked list is unknown.
     if (s.upload && st.status === 'done' && Array.isArray(linkedVideos.value) && !linkedOf(s.upload)) {
+      // The render stays on disk to upload again; checkRendersOnDisk sends it back if it went.
       set(s.id, { status: 'todo' })
-      const render = s.after[0]!
-      // Linked meant cleaned up: the render is gone with it.
-      if (step(render).status === 'done') set(render, { status: 'todo', since: Date.now() })
       continue
     }
     if (st.status !== 'todo' && st.status !== 'error') continue
     if (!FACT[s.id]()) continue
     set(s.id, { status: 'done', since: st.since })
-    if (s.upload) cleanUp(s.upload)
   }
 }
 
@@ -663,6 +649,38 @@ async function deleteSource() {
   set('download', { status: 'todo', since: Date.now() })
 }
 
+// Every local file of the match (raw, renders, upload folders), by hand once
+// the pipeline is finished. Listed on hover; two clicks, the second within 4 s.
+const localFiles = ref<{ name: string, bytes: number }[] | null>(null)
+const localTotal = computed(() => (localFiles.value ?? []).reduce((n, f) => n + f.bytes, 0))
+const confirmClear = ref(false)
+const clearing = ref(false)
+const gb = (bytes: number) => bytes >= 1e9 ? `${(bytes / 1e9).toFixed(1)} GB` : bytes >= 1e6 ? `${Math.round(bytes / 1e6)} MB` : `${Math.max(1, Math.round(bytes / 1e3))} KB`
+const filesUrl = () => `/api/pipeline/${matchId}/files?video=${encodeURIComponent(match.value?.youtube_video_id ?? '')}`
+async function listLocalFiles() {
+  localFiles.value = (await $fetch<{ files: { name: string, bytes: number }[] }>(filesUrl()).catch(() => ({ files: [] }))).files
+}
+let clearTimer: ReturnType<typeof setTimeout> | null = null
+async function clearLocalFiles() {
+  if (!confirmClear.value) {
+    confirmClear.value = true
+    clearTimer = setTimeout(() => (confirmClear.value = false), 4000)
+    return
+  }
+  if (clearTimer) clearTimeout(clearTimer)
+  confirmClear.value = false
+  clearing.value = true
+  try {
+    await $fetch(filesUrl(), { method: 'DELETE' })
+    await source.forget().catch(() => {})
+    await checkRendersOnDisk()
+  }
+  finally {
+    clearing.value = false
+    await listLocalFiles()
+  }
+}
+
 // ── Upload to YouTube ───────────────────────────────────────────────────────
 
 /**
@@ -862,6 +880,24 @@ const TONE = {
           <Workflow :size="14" aria-hidden="true" /> Open pipeline
         </NuxtLink>
         <span v-if="pullNote" class="text-xs text-ink-subtle" role="status">{{ pullNote }}</span>
+        <div class="group relative" @mouseenter="listLocalFiles" @focusin="listLocalFiles">
+          <button type="button" class="btn btn-sm" :class="confirmClear ? 'btn-primary' : 'btn-ghost'" :disabled="active || clearing" @click="clearLocalFiles">
+            <component :is="clearing ? LoaderCircle : Trash2" :size="14" :class="clearing ? 'animate-spin' : ''" aria-hidden="true" />
+            {{ confirmClear ? 'Click again to delete' : 'Delete local files' }}
+          </button>
+          <div class="pointer-events-none absolute right-0 top-full z-30 mt-2 hidden w-max max-w-md rounded-xl p-3 text-xs glass-menu group-hover:block group-focus-within:block" role="tooltip">
+            <p v-if="!localFiles" class="text-ink-subtle">Listing…</p>
+            <p v-else-if="!localFiles.length" class="text-ink-subtle">Nothing on this machine for this match.</p>
+            <template v-else>
+              <p class="mb-1.5 text-ink-muted">Deletes from this machine ({{ gb(localTotal) }}), not from YouTube:</p>
+              <ul class="flex flex-col gap-0.5">
+                <li v-for="f in localFiles" :key="f.name" class="flex justify-between gap-4">
+                  <span class="truncate font-mono">{{ f.name }}</span><span class="shrink-0 tabular-nums text-ink-subtle">{{ gb(f.bytes) }}</span>
+                </li>
+              </ul>
+            </template>
+          </div>
+        </div>
         <button v-if="!compact" type="button" class="btn btn-sm btn-ghost" :disabled="pulling" @click="pullFromYouTube">
           <RefreshCw :size="14" :class="pulling ? 'animate-spin' : ''" aria-hidden="true" /> {{ pulling ? 'Pulling…' : 'Pull from YouTube' }}
         </button>
@@ -1108,7 +1144,7 @@ const TONE = {
           </li>
         </ol>
 
-        <!-- The raw's source on disk: gigabytes, deleted by hand or once all three videos are up. -->
+        <!-- The raw's source on disk: gigabytes, deleted by hand. -->
         <div v-if="!d.kind && source.cached.value" class="px-2 pb-2">
           <button
             type="button"
