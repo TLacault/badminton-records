@@ -669,6 +669,10 @@ async function clearLocalFiles() {
   }
   if (clearTimer) clearTimeout(clearTimer)
   confirmClear.value = false
+  await wipeLocal()
+}
+/** The deletion itself, also run by the session screen's Delete all. */
+async function wipeLocal() {
   clearing.value = true
   try {
     await $fetch(filesUrl(), { method: 'DELETE' })
@@ -856,7 +860,12 @@ async function openFolder(kind: KitKind) {
   }
 }
 
-defineExpose({ start, pause, active, allDone, turns, doneCount, total: computed(() => counted.value.length), height: computed({ get: () => state.value.height, set: (h: Height) => (state.value.height = h) }) })
+const api = { start, pause, wipeLocal, listLocalFiles, localFiles, title: computed(() => match.value?.youtube_title || match.value?.title || ''), active, allDone, turns, doneCount, total: computed(() => counted.value.length), height: computed({ get: () => state.value.height, set: (h: Height) => (state.value.height = h) }) }
+defineExpose(api)
+// For the session screen: after hydration its template ref only reaches the
+// bare props, so the chain hands its API over once mounted.
+const emit = defineEmits<{ ready: [api: typeof api] }>()
+onMounted(() => emit('ready', api))
 
 const TONE = {
   turn: 'bg-accent text-white',
