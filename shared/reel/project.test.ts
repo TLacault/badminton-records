@@ -11,6 +11,9 @@ import {
   makeClip,
   parseProject,
   pieceAt,
+  slipClip,
+  splitClip,
+  trimClip,
   sourceTimeAt,
   timeline,
   totalDuration,
@@ -209,5 +212,30 @@ describe('timeline', () => {
     expect(sourceTimeAt(first!, 4.5)).toBe(102)
     // Half speed: four seconds of film is two seconds of match.
     expect(sourceTimeAt(slow!, 16)).toBe(202)
+  })
+})
+
+describe('editing a shot', () => {
+  const clip = makeClip(10, 20, { speed: 2 })
+
+  it('splits at a source second into two shots that meet there, and refuses a sliver', () => {
+    const [a, b] = splitClip(clip, 14)!
+    expect([a.from, a.to, b.from, b.to]).toEqual([10, 14, 14, 20])
+    expect(b.id).not.toBe(a.id)
+    expect(b.speed).toBe(2)
+    expect(splitClip(clip, 10.1)).toBeNull()
+  })
+
+  it('slips the window along the match without changing its length, and stops at either end', () => {
+    expect(slipClip(clip, 5)).toMatchObject({ from: 15, to: 25 })
+    expect(slipClip(clip, -50)).toMatchObject({ from: 0, to: 10 })
+    expect(slipClip(clip, 50, 40)).toMatchObject({ from: 30, to: 40 })
+  })
+
+  it('trims one edge, holding the other and a minimum length', () => {
+    expect(trimClip(clip, 'from', 12)).toMatchObject({ from: 12, to: 20 })
+    expect(trimClip(clip, 'from', 25).from).toBeCloseTo(20 - 0.4)
+    expect(trimClip(clip, 'to', 50, 30).to).toBe(30)
+    expect(trimClip(clip, 'to', 0).to).toBeCloseTo(10.4)
   })
 })

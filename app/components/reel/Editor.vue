@@ -2,13 +2,19 @@
 import type { Database } from '~/types/database.types'
 import type { BreakInput, MatchConfig, MatchFormat, Side, Slot } from '~~/shared/badminton'
 import type { BoardState } from '~~/shared/publish'
-import type { ReelBrand, ReelJob, ReelMusic, ReelProject } from '~~/shared/reel'
-import { Copy, Image as ImageIcon, Music, Redo2, RotateCcw, Scissors, Sliders, Smartphone, Sparkles, Undo2 } from '@lucide/vue'
+import type { ReelBrand, ReelClip, ReelJob, ReelMusic, ReelProject, TimelinePiece } from '~~/shared/reel'
+import { ClipboardPaste, Copy, CopyPlus, Gauge, Image as ImageIcon, Music, Pause, Play, Redo2, RotateCcw, Scissors, Sliders, Smartphone, Sparkles, SquareSplitHorizontal, Trash2, Undo2, ZoomIn, ZoomOut } from '@lucide/vue'
 import { deriveMatch } from '~~/shared/badminton'
 import { boardAt, boardChanges, boardKey, cardText, clipDescription, clipEditMap, clipTitle, defaultThumbnailLines, defaultTitle, FAMILIES, familyOf, matchResult, sideName, SITE_URL } from '~~/shared/publish'
 import {
   clipFromRally,
+  clipId,
   clipsFromHighlights,
+  pieceAt,
+  sourceTimeAt,
+  SPEEDS,
+  splitClip,
+  trimClip,
   bookendSeconds,
   DEFAULT_LEAD_SECONDS,
   DEFAULT_TAIL_SECONDS,
@@ -47,7 +53,7 @@ const client = useSupabaseClient<Database>()
 const route = useRoute()
 const matchId = props.matchId ?? route.params.id as string
 
-const { project, patch, addClips, updateClip, removeClip, moveClip, sortClips, undo, canUndo, redo, canRedo, reset, download: saveProject, openFile } = useReelProject(matchId, props.orientation)
+const { project, edit, patch, addClips, updateClip, removeClip, moveClip, sortClips, undo, canUndo, redo, canRedo, reset, download: saveProject, openFile } = useReelProject(matchId, props.orientation)
 const { caps, canRender, refresh: refreshCapabilities } = useReelCapabilities()
 
 const videoId = computed(() => project.value.videoId)
@@ -64,6 +70,7 @@ const stage = ref<{
   index: number
   seek: (seconds: number, options?: { keepPlaying?: boolean }) => void
   goToPiece: (index: number) => void
+  step: (delta: 1 | -1) => void
   toggle: () => void
   pause: () => void
 } | null>(null)
@@ -255,24 +262,154 @@ onMounted(() => watch(() => derived.value?.rallyStates.length, () => {
   if (props.orientation === 'landscape' && !project.value.clips.length && derived.value?.rallyStates.some(s => s.isHighlight)) rebuild({ lead: DEFAULT_LEAD_SECONDS, tail: DEFAULT_TAIL_SECONDS })
 }, { immediate: true }))
 
-function addRally(idx: number) {
+// ── Shots: the timeline's verbs ─────────────────────────────────────────────
+
+const timelineEl = ref<{ zoomBy: (factor: number) => void } | null>(null)
+const selected = computed(() => project.value.clips.find(c => c.id === selectedId.value) ?? null)
+
+/** A rally watched on the stage before it goes in; the film's playhead waits at `resumeAt`. */
+const preview = ref<{ idx: number, piece: TimelinePiece } | null>(null)
+const resumeAt = ref(0)
+const stagePieces = computed(() => (preview.value ? [preview.value.piece] : pieces.value))
+/** The film's playhead, preview or not. */
+const playhead = computed(() => (preview.value ? resumeAt.value : stage.value?.position ?? 0))
+
+function previewRally(idx: number) {
   const rally = derived.value?.rallyStates.find(s => s.idx === idx)
   if (!rally) return
   const clip = clipFromRally(rally, { duration: sourceDuration.value })
-  addClips([clip])
-  selectedId.value = clip.id
+  if (!preview.value) resumeAt.value = stage.value?.position ?? 0
+  stage.value?.pause()
+  preview.value = { idx, piece: { id: 'preview', kind: 'clip', clip, from: clip.from, to: clip.to, speed: 1, startsAt: 0, outSeconds: clip.to - clip.from } }
+  nextTick(() => {
+    stage.value?.seek(0, { keepPlaying: false })
+    stage.value?.toggle()
+  })
 }
 
-/** Selecting a clip parks the playhead on it: selection is also navigation. */
-function select(id: string) {
-  selectedId.value = id
+function closePreview() {
+  if (!preview.value) return
+  stage.value?.pause()
+  preview.value = null
+  nextTick(() => stage.value?.seek(resumeAt.value, { keepPlaying: false }))
+}
+
+/** New shots go after the selected one, else after the one under the playhead (before everything on the intro). */
+function insertIndex(): number {
+  const clips = project.value.clips
+  const at = clips.findIndex(c => c.id === selectedId.value)
+  if (at >= 0) return at + 1
+  const piece = pieceAt(pieces.value, playhead.value)
+  if (piece?.kind === 'clip') return clips.findIndex(c => c.id === piece.clip!.id) + 1
+  return piece?.kind === 'intro' ? 0 : clips.length
+}
+
+function insert(clips: ReelClip[]) {
+  if (!clips.length) return
+  const at = insertIndex()
+  stage.value?.pause()
+  preview.value = null
+  edit((draft) => {
+    draft.clips.splice(at, 0, ...clips)
+  })
+  selectedId.value = clips[0]!.id
+  nextTick(() => goTo(clips[0]!.id))
+}
+
+/** Parks the playhead on a shot's first frame. */
+function goTo(id: string) {
   const at = pieces.value.findIndex(p => p.clip?.id === id)
   if (at >= 0) stage.value?.goToPiece(at)
 }
 
-function playClip(id: string) {
-  select(id)
-  if (!stage.value?.playing) stage.value?.toggle()
+function addRally(idx: number) {
+  const rally = derived.value?.rallyStates.find(s => s.idx === idx)
+  if (rally) insert([clipFromRally(rally, { duration: sourceDuration.value })])
+}
+
+function seekFilm(seconds: number) {
+  if (preview.value) closePreview()
+  stage.value?.seek(seconds, { keepPlaying: false })
+}
+
+/** Cuts the shot under `at` (film seconds) in two, there. */
+function split(at = playhead.value) {
+  const piece = pieceAt(pieces.value, at)
+  if (piece?.kind !== 'clip') return
+  const halves = splitClip(piece.clip!, sourceTimeAt(piece, at))
+  if (!halves) return
+  edit((draft) => {
+    draft.clips.splice(draft.clips.findIndex(c => c.id === piece.clip!.id), 1, ...halves)
+  })
+  if (selectedId.value === piece.clip!.id) selectedId.value = halves[1].id
+  nextTick(() => stage.value?.seek(at, { keepPlaying: false }))
+}
+
+/** Q / W: drops the part of the shot before / after the playhead. */
+function trimToPlayhead(edge: 'from' | 'to') {
+  const piece = pieceAt(pieces.value, playhead.value)
+  if (piece?.kind !== 'clip') return
+  const next = trimClip(piece.clip!, edge, sourceTimeAt(piece, playhead.value), sourceDuration.value)
+  updateClip(piece.clip!.id, { from: next.from, to: next.to })
+  selectedId.value = piece.clip!.id
+  if (edge === 'from') nextTick(() => goTo(piece.clip!.id))
+}
+
+function reorder(id: string, beforeId: string | null) {
+  edit((draft) => {
+    const at = draft.clips.findIndex(c => c.id === id)
+    const [clip] = draft.clips.splice(at, 1)
+    const before = beforeId ? draft.clips.findIndex(c => c.id === beforeId) : -1
+    draft.clips.splice(before >= 0 ? before : draft.clips.length, 0, clip!)
+  })
+}
+
+const clipboard = ref<ReelClip | null>(null)
+function copyShot() {
+  if (selected.value) clipboard.value = { ...selected.value }
+}
+function deleteShot() {
+  if (!selectedId.value) return
+  removeClip(selectedId.value)
+  selectedId.value = null
+}
+function cutShot() {
+  copyShot()
+  deleteShot()
+}
+function pasteShot() {
+  if (clipboard.value) insert([{ ...clipboard.value, id: clipId() }])
+}
+function duplicateShot() {
+  if (selected.value) insert([{ ...selected.value, id: clipId() }])
+}
+
+/** ↑ / ↓: the previous / next shot's first frame, selected. */
+function stepShot(delta: 1 | -1) {
+  const clips = pieces.value.filter(p => p.kind === 'clip')
+  const t = playhead.value
+  const target = delta > 0 ? clips.find(p => p.startsAt > t + 0.01) : clips.filter(p => p.startsAt < t - 0.05).at(-1)
+  if (!target) return
+  selectedId.value = target.clip!.id
+  goTo(target.clip!.id)
+}
+
+// Speed: presets, or a slider on a log scale (¼× … 4×) that records one undo step per drag.
+const speedOpen = ref(false)
+let sliding = false
+function setSpeed(value: number, record = true) {
+  if (!selectedId.value) return
+  updateClip(selectedId.value, { speed: Math.round(value * 100) / 100 }, { record })
+}
+function stepSpeed(delta: 1 | -1) {
+  const now = selected.value?.speed ?? 1
+  const at = SPEEDS.findIndex(s => s >= now - 1e-6)
+  const next = SPEEDS[Math.min(SPEEDS.length - 1, Math.max(0, (at < 0 ? SPEEDS.length - 1 : at) + delta))]
+  if (next) setSpeed(next)
+}
+function onSpeedSlide(event: Event) {
+  setSpeed(2 ** Number((event.target as HTMLInputElement).value), !sliding)
+  sliding = true
 }
 
 // ── Thumbnail ───────────────────────────────────────────────────────────────
@@ -341,10 +478,13 @@ function patchMusic(change: Partial<ReelMusic>) {
  * that was trimmed to the old length would run out — so as long as auto-fit is
  * on, the slice is re-chosen whenever the length changes.
  */
+// Debounced: a trim drag changes the length on every move, and the refit is its own undo step.
+let fitTimer: ReturnType<typeof setTimeout> | undefined
 watch(filmSeconds, (seconds) => {
-  if (project.value.music.autoFit && project.value.music.kind !== 'none' && seconds > 0) {
-    music.autoFit(seconds)
-  }
+  clearTimeout(fitTimer)
+  fitTimer = setTimeout(() => {
+    if (project.value.music.autoFit && project.value.music.kind !== 'none' && seconds > 0) music.autoFit(seconds)
+  }, 400)
 })
 
 onMounted(() => music.rehydrate())
@@ -470,23 +610,47 @@ function typing(event: KeyboardEvent) {
 
 function onKeydown(event: KeyboardEvent) {
   if (typing(event)) return
-  if (event.key === ' ') {
-    event.preventDefault()
-    stage.value?.toggle()
+  const mod = event.ctrlKey || event.metaKey
+  const key = event.key.length === 1 ? event.key.toLowerCase() : event.key
+  const handled = () => event.preventDefault()
+
+  if (mod) {
+    if (key === 'z') { handled(); if (event.shiftKey) redo(); else undo() }
+    else if (key === 'y') { handled(); redo() }
+    // Copy/cut only when no text is selected on the page, so normal copying still works.
+    else if ((key === 'c' || key === 'x') && selected.value && !String(window.getSelection() ?? '')) { handled(); if (key === 'c') copyShot(); else cutShot() }
+    else if (key === 'v' && clipboard.value) { handled(); pasteShot() }
+    else if (key === 'd' && selected.value) { handled(); duplicateShot() }
+    return
   }
-  else if (event.key === 'ArrowLeft') {
-    stage.value?.seek((stage.value?.position ?? 0) - (event.shiftKey ? 5 : 1))
+
+  if (key === ' ') { handled(); stage.value?.toggle() }
+  else if (key === 'Escape') {
+    if (preview.value) closePreview()
+    else if (speedOpen.value) speedOpen.value = false
+    else selectedId.value = null
   }
-  else if (event.key === 'ArrowRight') {
-    stage.value?.seek((stage.value?.position ?? 0) + (event.shiftKey ? 5 : 1))
+  else if (key === 'Enter' && preview.value) { handled(); addRally(preview.value.idx) }
+  else if (key === 'ArrowLeft' || key === 'ArrowRight') {
+    handled()
+    const sign = key === 'ArrowLeft' ? -1 : 1
+    if (event.altKey && selectedId.value) moveClip(selectedId.value, sign)
+    else seekFilm(playhead.value + sign * (event.shiftKey ? 1 : 0.1))
   }
-  else if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'z') {
-    event.preventDefault()
-    undo()
-  }
+  else if (key === 'ArrowUp' || key === 'ArrowDown') { handled(); stepShot(key === 'ArrowUp' ? -1 : 1) }
+  else if (key === 'Home') seekFilm(0)
+  else if (key === 'End') seekFilm(filmSeconds.value)
+  else if (key === 's' || key === 'b') split()
+  else if (key === 'q') trimToPlayhead('from')
+  else if (key === 'w') trimToPlayhead('to')
+  else if (key === 'Delete' || key === 'Backspace') { handled(); deleteShot() }
+  else if (key === '[' || key === ']') stepSpeed(key === '[' ? -1 : 1)
+  else if (key === '=' || key === '+') timelineEl.value?.zoomBy(1.4)
+  else if (key === '-') timelineEl.value?.zoomBy(1 / 1.4)
 }
 
-onMounted(() => window.addEventListener('keydown', onKeydown))
+// The pipeline mounts this editor out of sight: no keys there.
+onMounted(() => props.matchId || window.addEventListener('keydown', onKeydown))
 onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown))
 
 watch(tab, (next) => {
@@ -501,7 +665,13 @@ const TABS = [
   { id: 'export', icon: Sliders },
 ] as const
 
-function clock(seconds: number) {
+function clock(seconds: number, tenths = false) {
+  if (tenths) {
+    const whole = Math.max(0, seconds)
+    const m = Math.floor(whole / 60)
+    const rest = whole - m * 60
+    return `${m}:${rest < 10 ? '0' : ''}${rest.toFixed(1)}`
+  }
   const whole = Math.max(0, Math.round(seconds))
   return `${Math.floor(whole / 60)}:${String(whole % 60).padStart(2, '0')}`
 }
@@ -549,7 +719,7 @@ useSeoMeta({
         <div class="min-w-0 lg:sticky lg:top-32 lg:z-10 lg:self-start">
           <ReelStage
             ref="stage"
-            :pieces="pieces"
+            :pieces="stagePieces"
             :project="project"
             :source-url="source.url.value"
             :video-id="project.videoId"
@@ -560,17 +730,95 @@ useSeoMeta({
             :board-at="boardAtSecond"
             :sides="[brand?.outro.s1 ?? '', brand?.outro.s2 ?? '']"
             :colour="family?.colour"
+            :bare="Boolean(preview)"
           />
 
-          <ReelRibbon
-            class="mt-3"
+          <!-- The edit bar (Edits' bottom toolbar): verbs on the selected shot, split at the playhead. -->
+          <div class="mt-3 flex flex-wrap items-center gap-1" role="toolbar" aria-label="Edit">
+            <button type="button" class="tool" :aria-label="stage?.playing ? $t('reel.pause') : $t('reel.play')" title="Play / pause (Space)" @click="stage?.toggle()">
+              <component :is="stage?.playing ? Pause : Play" :size="15" aria-hidden="true" />
+            </button>
+            <p class="mr-2 font-mono text-xs tabular-nums text-ink-muted">
+              {{ clock(playhead, true) }} <span class="text-ink-subtle">/ {{ clock(filmSeconds, true) }}</span>
+            </p>
+            <button type="button" class="tool" title="Split at the playhead (S, or double-click the shot)" @click="split()">
+              <SquareSplitHorizontal :size="15" aria-hidden="true" /> Split
+            </button>
+            <button type="button" class="tool" :class="speedOpen ? 'tool-on' : ''" :disabled="!selected" title="Speed ([ and ] step it)" @click="speedOpen = !speedOpen">
+              <Gauge :size="15" aria-hidden="true" /> {{ selected && selected.speed !== 1 ? `${selected.speed}×` : 'Speed' }}
+            </button>
+            <button type="button" class="tool" :disabled="!selected" title="Cut (Ctrl+X)" @click="cutShot">
+              <Scissors :size="15" aria-hidden="true" />
+            </button>
+            <button type="button" class="tool" :disabled="!selected" title="Copy (Ctrl+C)" @click="copyShot">
+              <Copy :size="15" aria-hidden="true" />
+            </button>
+            <button type="button" class="tool" :disabled="!clipboard" title="Paste after the selected shot (Ctrl+V)" @click="pasteShot">
+              <ClipboardPaste :size="15" aria-hidden="true" />
+            </button>
+            <button type="button" class="tool" :disabled="!selected" title="Duplicate (Ctrl+D)" @click="duplicateShot">
+              <CopyPlus :size="15" aria-hidden="true" />
+            </button>
+            <button type="button" class="tool hover:!text-red-400" :disabled="!selected" title="Delete (Del)" @click="deleteShot">
+              <Trash2 :size="15" aria-hidden="true" />
+            </button>
+            <span class="ml-auto" />
+            <button type="button" class="tool" title="Zoom out (−, Ctrl+wheel)" @click="timelineEl?.zoomBy(1 / 1.4)">
+              <ZoomOut :size="15" aria-hidden="true" />
+            </button>
+            <button type="button" class="tool" title="Zoom in (+, Ctrl+wheel)" @click="timelineEl?.zoomBy(1.4)">
+              <ZoomIn :size="15" aria-hidden="true" />
+            </button>
+          </div>
+
+          <div v-if="speedOpen && selected" class="mt-2 flex flex-wrap items-center gap-1 rounded-xl border border-line bg-panel p-2">
+            <button
+              v-for="s in SPEEDS"
+              :key="s"
+              type="button"
+              class="rounded-md px-2 py-1 font-mono text-xs tabular-nums transition-colors"
+              :class="selected.speed === s ? 'bg-brand text-on-brand' : 'text-ink-muted hover:bg-accent-soft hover:text-ink'"
+              @click="setSpeed(s)"
+            >
+              {{ s }}×
+            </button>
+            <input
+              type="range"
+              min="-2"
+              max="2"
+              step="0.05"
+              class="ml-2 min-w-32 flex-1 accent-[var(--ui-accent)]"
+              :value="Math.log2(selected.speed)"
+              aria-label="Speed"
+              @input="onSpeedSlide"
+              @change="sliding = false"
+            >
+            <span class="w-12 text-right font-mono text-xs tabular-nums text-ink">{{ selected.speed }}×</span>
+          </div>
+
+          <ReelTimeline
+            ref="timelineEl"
+            class="mt-2"
             :pieces="pieces"
-            :position="stage?.position ?? 0"
-            :duration="stage?.duration ?? filmSeconds"
+            :position="playhead"
             :selected-id="selectedId"
-            @seek="seconds => stage?.seek(seconds)"
-            @select="select"
+            :source-url="source.url.value"
+            :source-duration="sourceDuration"
+            :previewing="Boolean(preview)"
+            @seek="seekFilm"
+            @pause="stage?.pause()"
+            @select="id => (selectedId = id)"
+            @split="split"
+            @change="(id, change, record) => updateClip(id, change, { record })"
+            @reorder="reorder"
           />
+
+          <p v-if="preview" class="mt-2 text-xs text-ink-muted">
+            Watching a rally · <kbd>Enter</kbd> adds it after {{ selected ? 'the selected shot' : 'the shot under the playhead' }} · <kbd>Esc</kbd> back to the film
+          </p>
+          <p v-else class="mt-2 text-[0.6875rem] leading-relaxed text-ink-subtle">
+            Drag or scroll to scrub · click a shot to select · drag a selected shot to slide its footage, its white edges to trim · hold then drag to reorder · double-click or S to split · Q/W trim to the playhead · ↑↓ shots · ←→ 0.1s (⇧ 1s) · Alt+←→ move
+          </p>
 
           <p class="mt-2 text-[0.6875rem] leading-relaxed text-ink-subtle">
             {{ $t('reel.previewNote') }}
@@ -612,16 +860,13 @@ useSeoMeta({
             </div>
               <ReelClipsPanel
                 :clips="project.clips"
+                :selected="selected"
                 :derived="derived"
                 :breaks="breaks"
-                :source-duration="sourceDuration"
-                :selected-id="selectedId"
-                @select="select"
-                @patch="(id, change) => updateClip(id, change)"
-                @remove="removeClip"
-                @move="(id, delta) => moveClip(id, delta)"
-                @play="playClip"
+                :preview-idx="preview?.idx ?? null"
+                @patch="change => selectedId && updateClip(selectedId, change)"
                 @rebuild="rebuild"
+                @preview="previewRally"
                 @add-rally="addRally"
                 @sort="sortClips"
               />
@@ -727,3 +972,21 @@ useSeoMeta({
     </template>
   </div>
 </template>
+
+<style scoped>
+.tool {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.375rem;
+  min-height: 2.25rem;
+  padding: 0 0.625rem;
+  border-radius: 0.5rem;
+  font-size: 0.75rem;
+  font-weight: 600;
+  color: var(--ui-ink-muted, currentColor);
+  transition: background-color 150ms, color 150ms;
+}
+.tool:hover:not(:disabled) { background: var(--ui-accent-soft, rgb(255 255 255 / 0.06)); color: var(--ui-ink, currentColor); }
+.tool:disabled { opacity: 0.35; cursor: default; }
+.tool-on { background: var(--ui-accent-soft, rgb(255 255 255 / 0.06)); color: var(--ui-accent, currentColor); }
+</style>

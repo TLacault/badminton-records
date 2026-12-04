@@ -34,6 +34,8 @@ const props = defineProps<{
   /** Side names on the board. */
   sides?: [string, string]
   colour?: string
+  /** A rally previewed on its own: no frame build-in, no fade at the edges. */
+  bare?: boolean
 }>()
 
 const portrait = computed(() => props.project.orientation !== 'landscape')
@@ -158,6 +160,7 @@ const board = computed(() => {
  */
 const FRAME_MOTION = FRAME_IN_SECONDS
 const frameOpacity = computed(() => {
+  if (props.bare) return 1
   const clips = props.pieces.filter(p => p.kind === 'clip')
   const first = clips[0]
   const last = clips.at(-1)
@@ -171,7 +174,7 @@ const frameOpacity = computed(() => {
 /** The match fades into the window once the bands are built, and out before they leave (portrait). */
 const VIDEO_FADE = 0.5
 const pictureOpacity = computed(() => {
-  if (!portrait.value || !props.frameUrl) return 1
+  if (!portrait.value || !props.frameUrl || props.bare) return 1
   const clips = props.pieces.filter(p => p.kind === 'clip')
   const first = clips[0]
   const last = clips.at(-1)
@@ -199,7 +202,7 @@ const veil = computed(() => {
     else opacity = Math.sin(joining * Math.PI) * 0.55
   }
 
-  if (props.project.fadeEdges && duration) {
+  if (props.project.fadeEdges && duration && !props.bare) {
     if (position < 0.5) opacity = Math.max(opacity, 1 - position / 0.5)
     if (position > duration - 0.8) opacity = Math.max(opacity, (position - (duration - 0.8)) / 0.8)
   }
@@ -300,7 +303,7 @@ defineExpose({
     <div
       data-testid="reel-stage"
       class="relative mx-auto max-w-full overflow-hidden rounded-2xl border border-line bg-black"
-      :class="portrait ? 'aspect-[9/16] h-[min(78vh,calc(100vh-15rem),56rem)]' : 'aspect-video w-full'"
+      :class="portrait ? 'aspect-[9/16] h-[min(70vh,calc(100vh-23rem),56rem)]' : 'aspect-video w-full'"
     >
       <video
         v-if="frameUrl"

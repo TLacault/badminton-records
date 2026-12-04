@@ -24,7 +24,7 @@ export const MIN_CLIP_SECONDS = 0.4
 export const GRADES: GradeId[] = ['none', 'punch', 'mono', 'warm', 'cool', 'faded']
 export const TRANSITIONS: TransitionId[] = ['cut', 'crossfade', 'fadeblack', 'flash']
 
-export const SPEEDS = [0.25, 0.5, 0.75, 1, 1.25, 1.5, 2]
+export const SPEEDS = [0.25, 0.5, 0.75, 1, 1.25, 1.5, 2, 3]
 
 let seq = 0
 /** Ids only have to be unique inside one project, and to survive a save. */
@@ -146,6 +146,29 @@ export function clipFromRally(
       setNumber: rally.setNumber,
     },
   )
+}
+
+const ms = (seconds: number) => Math.round(seconds * 1000) / 1000
+
+/** A clip cut in two at a source second; null when either half would be under MIN_CLIP_SECONDS. */
+export function splitClip(clip: ReelClip, at: number): [ReelClip, ReelClip] | null {
+  if (at - clip.from < MIN_CLIP_SECONDS || clip.to - at < MIN_CLIP_SECONDS) return null
+  return [{ ...clip, to: ms(at) }, { ...clip, id: clipId(), from: ms(at) }]
+}
+
+/** The same length of footage, `delta` seconds later in the match (earlier if negative), kept inside the video. */
+export function slipClip(clip: ReelClip, delta: number, sourceDuration = 0): ReelClip {
+  const length = clip.to - clip.from
+  const ceiling = sourceDuration > 0 ? sourceDuration : Infinity
+  const from = Math.max(0, Math.min(clip.from + delta, ceiling - length))
+  return { ...clip, from: ms(from), to: ms(from + length) }
+}
+
+/** One edge moved to a source second; the other holds, and the clip never drops under MIN_CLIP_SECONDS. */
+export function trimClip(clip: ReelClip, edge: 'from' | 'to', at: number, sourceDuration = 0): ReelClip {
+  if (edge === 'from') return { ...clip, from: ms(Math.max(0, Math.min(at, clip.to - MIN_CLIP_SECONDS))) }
+  const ceiling = sourceDuration > 0 ? sourceDuration : Infinity
+  return { ...clip, to: ms(Math.min(ceiling, Math.max(at, clip.from + MIN_CLIP_SECONDS))) }
 }
 
 /** How long a clip runs on screen. Slow motion makes a 4s rally last 8. */

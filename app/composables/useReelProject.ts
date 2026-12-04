@@ -55,12 +55,20 @@ export function useReelProject(matchId: string, orientation: ReelProject['orient
     }
   })
 
-  /** Runs a mutation, having first taken a snapshot to come back to. */
-  function edit(change: (draft: ReelProject) => void) {
-    history.value = [...history.value, JSON.stringify(project.value)].slice(-HISTORY_LIMIT)
-    future.value = []
-    const draft = JSON.parse(JSON.stringify(project.value)) as ReelProject
+  /**
+   * Runs a mutation, having first taken a snapshot to come back to. A drag
+   * records its first move only (`record: false` after), so one gesture is one
+   * undo step; a change that changes nothing is not a step at all.
+   */
+  function edit(change: (draft: ReelProject) => void, { record = true } = {}) {
+    const before = JSON.stringify(project.value)
+    const draft = JSON.parse(before) as ReelProject
     change(draft)
+    if (JSON.stringify(draft) === before) return
+    if (record) {
+      history.value = [...history.value, before].slice(-HISTORY_LIMIT)
+      future.value = []
+    }
     project.value = draft
     persist()
   }
@@ -103,11 +111,11 @@ export function useReelProject(matchId: string, orientation: ReelProject['orient
     })
   }
 
-  function updateClip(id: string, patch: Partial<ReelClip>) {
+  function updateClip(id: string, patch: Partial<ReelClip>, options?: { record?: boolean }) {
     edit((draft) => {
       const clip = draft.clips.find(c => c.id === id)
       if (clip) Object.assign(clip, patch)
-    })
+    }, options)
   }
 
   function removeClip(id: string) {

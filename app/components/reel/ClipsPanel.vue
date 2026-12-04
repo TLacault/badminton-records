@@ -1,72 +1,181 @@
 <script setup lang="ts">
+import type { SelectOption } from '~/components/ui/Select.vue'
 import type { BreakInput, DerivedMatch, RallyState } from '~~/shared/badminton'
-import type { ReelClip as Clip } from '~~/shared/reel'
-import { ArrowDownWideNarrow, Plus, Sparkles, Star, Wand2 } from '@lucide/vue'
+import type { GradeId, ReelClip as Clip } from '~~/shared/reel'
+import { ArrowDownWideNarrow, Check, Eye, Plus, Star, Wand2 } from '@lucide/vue'
 import { highlightSpans } from '~~/shared/badminton'
-import { DEFAULT_LEAD_SECONDS, DEFAULT_TAIL_SECONDS } from '~~/shared/reel'
+import { DEFAULT_LEAD_SECONDS, DEFAULT_TAIL_SECONDS, GRADES } from '~~/shared/reel'
 
 /**
- * The clip list, and the two ways to fill it.
- *
- * The first is one button: every highlight already tagged on this match,
- * padded and in order. That is the tool's whole reason for existing — the
- * tagging was done once, live, with a keyboard, and it should not have to be
- * done again with a mouse.
- *
- * The second is the point list underneath, for the rally nobody starred at the
- * time and everybody remembers afterwards.
+ * The Shots tab, beside the timeline: the selected shot's look, then the
+ * match's rallies as the camera roll — click one to watch it on the stage,
+ * + (or double-click, or Enter while it plays) to drop it into the film after
+ * the selected shot or the one under the playhead. Cutting, trimming and
+ * ordering happen on the timeline.
  */
 
 const props = defineProps<{
   clips: Clip[]
+  selected: Clip | null
   derived: DerivedMatch | null
   breaks: BreakInput[]
-  sourceDuration: number
-  selectedId: string | null
+  /** The rally playing on the stage as a preview, if any. */
+  previewIdx: number | null
 }>()
 
 const emit = defineEmits<{
-  select: [id: string]
-  patch: [id: string, patch: Partial<Clip>]
-  remove: [id: string]
-  move: [id: string, delta: number]
-  play: [id: string]
+  patch: [patch: Partial<Clip>]
   rebuild: [options: { lead: number, tail: number }]
+  preview: [idx: number]
   addRally: [idx: number]
   sort: []
 }>()
 
+const { t } = useI18n()
+
 const lead = ref(DEFAULT_LEAD_SECONDS)
 const tail = ref(DEFAULT_TAIL_SECONDS)
-const highlightsOnly = ref(true)
+const filter = ref<'starred' | 'all'>('starred')
 
 const rallies = computed<RallyState[]>(() => props.derived?.rallyStates ?? [])
+const available = computed(() => rallies.value.filter(r => filter.value === 'all' || r.isHighlight))
+const highlightCount = computed(() => highlightSpans(rallies.value, props.breaks).length)
+/** How many times each rally is already in the film. */
+const used = computed(() => {
+  const n = new Map<number, number>()
+  for (const c of props.clips) if (c.rallyIdx !== null) n.set(c.rallyIdx, (n.get(c.rallyIdx) ?? 0) + 1)
+  return n
+})
 
-const available = computed(() =>
-  rallies.value.filter(rally => !highlightsOnly.value || rally.isHighlight),
+const gradeOptions = computed<SelectOption<GradeId>[]>(() =>
+  GRADES.map(grade => ({ value: grade, label: t(`reel.grades.${grade}`) })),
 )
+const grade = computed({
+  get: () => props.selected?.grade ?? 'none',
+  set: (value: GradeId) => emit('patch', { grade: value }),
+})
 
-const highlightCount = computed(() =>
-  highlightSpans(rallies.value, props.breaks).length,
-)
-
-function clock(seconds: number) {
-  const whole = Math.max(0, Math.floor(seconds))
-  return `${Math.floor(whole / 60)}:${String(whole % 60).padStart(2, '0')}`
+function clock(seconds: number, tenths = false) {
+  const whole = Math.max(0, seconds)
+  const m = Math.floor(whole / 60)
+  const s = whole - m * 60
+  return `${m}:${s < 10 ? '0' : ''}${tenths ? s.toFixed(1) : Math.floor(s)}`
 }
 </script>
 
 <template>
-  <div>
-    <div class="rounded-xl border border-line bg-panel p-3">
+  <div class="flex flex-col gap-4">
+    <!-- The selected shot: what the timeline does not show. -->
+    <div v-if="selected" class="rounded-xl border border-accent/50 bg-accent-soft p-3">
+      <p class="flex items-baseline gap-2">
+        <span class="label">Selected shot</span>
+        <span class="ml-auto font-mono text-[0.6875rem] tabular-nums text-ink-subtle">
+          {{ clock(selected.from, true) }} → {{ clock(selected.to, true) }}<template v-if="selected.speed !== 1"> · {{ selected.speed }}×</template>
+        </span>
+      </p>
+      <div class="mt-3 grid gap-3 sm:grid-cols-2">
+        <label class="block sm:col-span-2">
+          <span class="label">{{ $t('reel.caption') }}</span>
+          <input
+            :value="selected.label"
+            type="text"
+            class="field mt-1.5 !min-h-10 !text-sm"
+            :placeholder="selected.score ?? $t('reel.captionPlaceholder')"
+            maxlength="120"
+            @input="emit('patch', { label: ($event.target as HTMLInputElement).value })"
+          >
+        </label>
+        <label class="block">
+          <span class="label">{{ $t('reel.zoom') }} · {{ selected.zoom.toFixed(2) }}×</span>
+          <input
+            type="range"
+            min="1"
+            max="2"
+            step="0.05"
+            class="mt-3 w-full accent-[var(--ui-accent)]"
+            :value="selected.zoom"
+            @input="emit('patch', { zoom: Number(($event.target as HTMLInputElement).value) })"
+          >
+        </label>
+        <label class="block">
+          <span class="label">{{ $t('reel.grade') }}</span>
+          <UiSelect v-model="grade" class="mt-1.5" size="sm" :options="gradeOptions" :label="$t('reel.grade')" />
+        </label>
+      </div>
+    </div>
+
+    <!-- The camera roll: every rally of the match. -->
+    <div>
       <div class="flex items-center gap-2">
-        <Sparkles :size="15" class="shrink-0 text-accent" aria-hidden="true" />
-        <p class="font-display text-sm font-semibold uppercase tracking-[0.1em] text-ink">
-          {{ $t('reel.fromHighlights') }}
+        <p class="label">
+          Rallies
         </p>
-        <span class="ml-auto font-mono text-xs tabular-nums text-ink-subtle">{{ highlightCount }}</span>
+        <div class="ml-auto flex rounded-lg border border-line bg-bg-deep p-0.5" role="group">
+          <button
+            v-for="f in ['starred', 'all'] as const"
+            :key="f"
+            type="button"
+            class="rounded-md px-2.5 py-1 font-display text-[0.625rem] font-semibold uppercase tracking-[0.08em] transition-colors"
+            :class="filter === f ? 'bg-brand text-on-brand' : 'text-ink-muted hover:text-ink'"
+            :aria-pressed="filter === f"
+            @click="filter = f"
+          >
+            {{ f === 'starred' ? $t('reel.starredOnly') : 'All' }}
+          </button>
+        </div>
+        <button
+          type="button"
+          class="btn btn-sm btn-ghost !min-h-8"
+          :disabled="clips.length < 2"
+          :title="$t('reel.sort')"
+          @click="emit('sort')"
+        >
+          <ArrowDownWideNarrow :size="14" aria-hidden="true" />
+        </button>
       </div>
 
+      <ul class="mt-2 max-h-[22rem] overflow-y-auto rounded-xl border border-line">
+        <li v-for="rally in available" :key="rally.idx" class="flex items-center border-b border-line/60 last:border-b-0" :class="previewIdx === rally.idx ? 'bg-accent-soft' : ''">
+          <button
+            type="button"
+            class="flex min-w-0 flex-1 items-center gap-2 px-3 py-2 text-left transition-colors hover:bg-accent-soft"
+            :title="'Click to watch, double-click to add'"
+            @click="emit('preview', rally.idx)"
+            @dblclick="emit('addRally', rally.idx)"
+          >
+            <Star :size="12" class="shrink-0" :class="rally.isHighlight ? 'fill-accent text-accent' : 'text-ink-subtle'" aria-hidden="true" />
+            <span class="font-display text-xs font-semibold uppercase tracking-[0.08em] text-ink-subtle">S{{ rally.setNumber }}</span>
+            <span class="font-display text-sm font-bold tabular-nums text-ink">{{ rally.scoreAfter[0] }}–{{ rally.scoreAfter[1] }}</span>
+            <Eye v-if="previewIdx === rally.idx" :size="13" class="text-accent" aria-hidden="true" />
+            <span v-if="used.get(rally.idx)" class="flex items-center gap-0.5 rounded bg-us/30 px-1 font-mono text-[0.625rem] text-ink-muted">
+              <Check :size="10" aria-hidden="true" />{{ used.get(rally.idx)! > 1 ? used.get(rally.idx) : '' }}
+            </span>
+            <span class="ml-auto font-mono text-[0.6875rem] tabular-nums text-ink-subtle">
+              {{ (rally.endsAtSeconds - rally.startsAtSeconds).toFixed(0) }}s · {{ clock(rally.startsAtSeconds) }}
+            </span>
+          </button>
+          <button
+            type="button"
+            class="grid size-9 shrink-0 place-items-center text-accent transition-colors hover:bg-accent-soft"
+            :aria-label="`Add S${rally.setNumber} ${rally.scoreAfter[0]}–${rally.scoreAfter[1]}`"
+            @click="emit('addRally', rally.idx)"
+          >
+            <Plus :size="15" aria-hidden="true" />
+          </button>
+        </li>
+      </ul>
+      <p v-if="!available.length" class="mt-2 text-center text-xs text-ink-subtle">
+        {{ $t('reel.noPoints') }}
+      </p>
+    </div>
+
+    <!-- Every starred point at once (what Highlights starts from). -->
+    <details class="rounded-xl border border-line bg-panel p-3" :open="!clips.length">
+      <summary class="flex cursor-pointer items-center gap-2 font-display text-sm font-semibold uppercase tracking-[0.1em] text-ink">
+        <Wand2 :size="15" class="shrink-0 text-accent" aria-hidden="true" />
+        {{ $t('reel.fromHighlights') }}
+        <span class="ml-auto font-mono text-xs tabular-nums text-ink-subtle">{{ highlightCount }}</span>
+      </summary>
       <div class="mt-3 grid grid-cols-2 gap-3">
         <label class="block">
           <span class="label">{{ $t('reel.lead') }} · {{ lead.toFixed(1) }}s</span>
@@ -77,7 +186,6 @@ function clock(seconds: number) {
           <input v-model.number="tail" type="range" min="0" max="5" step="0.1" class="mt-2 w-full accent-[var(--ui-accent)]">
         </label>
       </div>
-
       <button
         type="button"
         data-testid="reel-rebuild"
@@ -91,87 +199,6 @@ function clock(seconds: number) {
       <p v-if="clips.length" class="mt-1.5 text-center text-[0.6875rem] text-ink-subtle">
         {{ $t('reel.rebuildHint') }}
       </p>
-    </div>
-
-    <div class="mt-4 flex items-center gap-2">
-      <p class="label">
-        {{ $t('reel.clips') }} · {{ clips.length }}
-      </p>
-      <button
-        type="button"
-        class="btn btn-sm btn-ghost ml-auto !min-h-8"
-        :disabled="clips.length < 2"
-        @click="emit('sort')"
-      >
-        <ArrowDownWideNarrow :size="14" aria-hidden="true" />
-        {{ $t('reel.sort') }}
-      </button>
-    </div>
-
-    <ul class="mt-2 flex flex-col gap-2">
-      <ReelClipRow
-        v-for="(clip, i) in clips"
-        :key="clip.id"
-        :clip="clip"
-        :index="i"
-        :selected="clip.id === selectedId"
-        :source-duration="sourceDuration"
-        :is-first="i === 0"
-        :is-last="i === clips.length - 1"
-        @select="emit('select', clip.id)"
-        @patch="patch => emit('patch', clip.id, patch)"
-        @remove="emit('remove', clip.id)"
-        @move="delta => emit('move', clip.id, delta)"
-        @play="emit('play', clip.id)"
-      />
-    </ul>
-
-    <p v-if="!clips.length" class="mt-2 rounded-xl border border-dashed border-line px-4 py-6 text-center text-sm text-ink-subtle">
-      {{ $t('reel.noClips') }}
-    </p>
-
-    <!-- Every point, for the ones nobody starred while the match was running. -->
-    <div class="mt-6">
-      <div class="flex items-center gap-2">
-        <p class="label">
-          {{ $t('reel.addPoints') }}
-        </p>
-        <label class="ml-auto flex cursor-pointer items-center gap-1.5 text-xs text-ink-muted">
-          <input v-model="highlightsOnly" type="checkbox" class="size-4 accent-[var(--ui-accent)]">
-          {{ $t('reel.starredOnly') }}
-        </label>
-      </div>
-
-      <ul class="mt-2 max-h-72 overflow-y-auto rounded-xl border border-line">
-        <li v-for="rally in available" :key="rally.idx">
-          <button
-            type="button"
-            class="flex w-full items-center gap-2 border-b border-line/60 px-3 py-2 text-left transition-colors last:border-b-0 hover:bg-accent-soft"
-            @click="emit('addRally', rally.idx)"
-          >
-            <Star
-              :size="12"
-              class="shrink-0"
-              :class="rally.isHighlight ? 'fill-accent text-accent' : 'text-ink-subtle'"
-              aria-hidden="true"
-            />
-            <span class="font-display text-xs font-semibold uppercase tracking-[0.08em] text-ink-subtle">
-              S{{ rally.setNumber }}
-            </span>
-            <span class="font-display text-sm font-bold tabular-nums text-ink">
-              {{ rally.scoreAfter[0] }}–{{ rally.scoreAfter[1] }}
-            </span>
-            <span class="ml-auto font-mono text-[0.6875rem] tabular-nums text-ink-subtle">
-              {{ clock(rally.startsAtSeconds) }}
-            </span>
-            <Plus :size="14" class="shrink-0 text-accent" aria-hidden="true" />
-          </button>
-        </li>
-      </ul>
-
-      <p v-if="!available.length" class="mt-2 text-center text-xs text-ink-subtle">
-        {{ $t('reel.noPoints') }}
-      </p>
-    </div>
+    </details>
   </div>
 </template>
