@@ -4,7 +4,7 @@ import { requireAdmin } from '../../../../utils/auth'
 import { youtubeAuth } from '../../../../utils/channelImport'
 import { probe, startJob } from '../../../../utils/reel'
 import { uploadFolder } from '../../../../utils/uploadFolder'
-import { setThumbnail, uploadVideo } from '../../../../utils/youtube'
+import { setThumbnail, uploadVideo, waitProcessed } from '../../../../utils/youtube'
 
 /**
  * Uploads the folder's video to the channel, started by Tim's click, with the
@@ -40,8 +40,13 @@ export default defineEventHandler(async (event) => {
     await writeFile(note, JSON.stringify({ ...(await readNote()), videoId }))
     let thumbnail: string | null = null
     if (files.includes('thumbnail.jpg')) {
+      await waitProcessed(auth.token, videoId, message => report(1, message))
       report(1, 'Setting the thumbnail')
-      thumbnail = await setThumbnail(auth.token, videoId, await readFile(join(dir, 'thumbnail.jpg'))).then(() => null, (e: Error) => e.message)
+      const jpeg = await readFile(join(dir, 'thumbnail.jpg'))
+      // One retry: right after processing, YouTube sometimes still refuses it.
+      thumbnail = await setThumbnail(auth.token, videoId, jpeg)
+        .catch(() => new Promise(r => setTimeout(r, 30_000)).then(() => setThumbnail(auth.token, videoId, jpeg)))
+        .then(() => null, (e: Error) => e.message)
     }
     return { videoId, thumbnail }
   })

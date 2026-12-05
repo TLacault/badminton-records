@@ -1,6 +1,7 @@
 import type { Database } from '~/types/database.types'
 import type { MatchFormat } from '~~/shared/badminton'
 import type { Category, MatchInfo } from '~~/shared/publish'
+import { clubName } from '~~/shared/publish'
 
 type Row<T extends keyof Database['public']['Tables']> = Database['public']['Tables'][T]['Row']
 type Player = Row<'players'>
@@ -21,7 +22,7 @@ export function matchInfoFrom(
     return {
       first: players.map(p => p.first_name),
       full: players.map(p => `${p.first_name} ${p.last_name}`),
-      club: players[0]?.club ?? null,
+      club: clubName(players[0]?.club) || null,
       ranks: players.map(p => p[rankKey]),
     }
   }

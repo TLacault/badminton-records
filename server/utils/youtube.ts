@@ -277,6 +277,24 @@ export async function uploadVideo(
   }
 }
 
+/**
+ * Waits for YouTube to finish processing an upload (thumbnails.set before
+ * that can be accepted and then dropped: it happened on a Short). Gives up
+ * quietly after `timeoutMs`; the thumbnail is then tried anyway.
+ */
+export async function waitProcessed(token: string, videoId: string, report: (message: string) => void, timeoutMs = 20 * 60_000) {
+  const until = Date.now() + timeoutMs
+  while (Date.now() < until) {
+    const res = await call<{ items: { processingDetails?: { processingStatus?: string } }[] }>('videos', { part: 'processingDetails', id: videoId }, { token }).catch(() => null)
+    const status = res?.items[0]?.processingDetails?.processingStatus
+    if (status === 'succeeded') return true
+    if (status === 'failed' || status === 'terminated') return false
+    report(`YouTube is processing the video (${status ?? 'waiting'})`)
+    await new Promise(r => setTimeout(r, 10_000))
+  }
+  return false
+}
+
 /** Custom thumbnail; YouTube needs a verified channel for it. */
 export async function setThumbnail(token: string, videoId: string, jpeg: Buffer) {
   const res = await fetch(`${UPLOAD}/thumbnails/set?videoId=${videoId}`, {

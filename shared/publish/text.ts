@@ -48,9 +48,32 @@ export function sideName(info: MatchInfo, side: 0 | 1): string {
   return info.sides[side].first.join(' & ') || (side === 0 ? 'Joueur 1' : 'Joueur 2')
 }
 
+/** A club as printed everywhere: "U.S.CHARTRONS BADMINTON" → "U.S.CHARTRONS" (a trailing "Badminton" says nothing on a badminton channel). */
+export function clubName(raw: string | null | undefined): string {
+  return (raw ?? '').replace(/[\s.-]*badminton\s*$/i, '').trim()
+}
+
+/**
+ * The club by its place, for titles: "Union Sportive Talence Badminton" →
+ * "Talence", "U.S.CHARTRONS BADMINTON" → "Chartrons". Drops the sports-union
+ * prefix; an all-caps name is set in title case.
+ */
+export function shortClub(raw: string | null | undefined): string {
+  const name = clubName(raw).replace(/^(?:union sportive\s+|association sportive\s+|[ua]\.\s?s\.\s*|[ua]s\s+)/i, '').trim()
+  return name === name.toUpperCase() && /[A-Z]/.test(name)
+    ? name.toLowerCase().replace(/(^|[\s'-])(\p{L})/gu, (_, a: string, b: string) => a + b.toUpperCase())
+    : name
+}
+
 /** The opponents' club, for interclub: the side-2 club. */
 export function opponentClub(info: MatchInfo): string {
-  return info.sides[1].club ?? ''
+  return clubName(info.sides[1].club)
+}
+
+/** "Interclub Talence x Chartrons": the home club (ours when unset) against the visitors. */
+export function interclubName(info: MatchInfo): string {
+  const away = shortClub(info.sides[1].club)
+  return `Interclub ${shortClub(info.sides[0].club) || 'Talence'}${away ? ` x ${away}` : ''}`
 }
 
 /** Event + year, without repeating a year already in the name. */
@@ -100,7 +123,7 @@ export function defaultTitle(info: MatchInfo, familyId: FamilyId): string {
   const head = familyId === 'tournois'
     ? (info.eventName?.trim() ? eventLine(info) : `${FAMILIES.tournois.label} ${year(info)}`.trim())
     : familyId === 'interclub'
-      ? `Interclub${opponentClub(info) ? ` vs ${opponentClub(info)}` : ''} ${year(info)}`.trim()
+      ? `${interclubName(info)} ${year(info)}`
       : `${FAMILIES.jeux_libres.label} ${year(info)}`.trim()
   const parts = [head, [disc, info.round].filter(Boolean).join(' ')]
   if (familyId === 'jeux_libres') parts.push(`${sideName(info, 0)} vs ${sideName(info, 1)}`)
@@ -116,6 +139,10 @@ export type ClipFormat = 'Highlights' | 'Shorts' | 'Edit'
  * than the YouTube title: the place stands for the event when there is one.
  */
 export function clipTitle(info: MatchInfo, familyId: FamilyId, format: ClipFormat = 'Highlights'): string {
+  // An interclub Short: "Interclub Talence x Chartrons | Doubles Hommes".
+  if (familyId === 'interclub' && format === 'Shorts') {
+    return `${interclubName(info)} | ${discipline(info.format, info.category).replace(/(^|\s)(\p{L})/gu, (_, a: string, b: string) => a + b.toUpperCase())}`
+  }
   const place = info.venue?.trim() ? `${info.venue.trim()} ${year(info)}`.trim() : defaultTitle(info, familyId).split(' | ')[0]!
   const disc = [discipline(info.format, info.category, true), info.round].filter(Boolean).join(' ')
   return [place, disc, format].join(' | ')
@@ -128,7 +155,7 @@ export function cardText(info: MatchInfo, familyId: FamilyId): { tag: string, ev
   const event = familyId === 'tournois'
     ? (info.eventName?.trim() ? eventLine(info) : `${FAMILIES.tournois.label} ${year(info)}`.trim())
     : familyId === 'interclub'
-      ? `Interclub${opponentClub(info) ? ` vs ${opponentClub(info)}` : ''}`
+      ? interclubName(info)
       : `${FAMILIES.jeux_libres.label} ${year(info)}`.trim()
   const detail = familyId === 'tournois' ? [disc, info.round].filter(Boolean).join(' • ') : disc
   return {
@@ -173,7 +200,7 @@ export function defaultDescription(
   const out: string[] = []
   const family = FAMILIES[familyId]
   const head = [
-    familyId === 'tournois' ? eventLine(info) : familyId === 'interclub' ? `Interclub${opponentClub(info) ? ` contre ${opponentClub(info)}` : ''}` : family.label,
+    familyId === 'tournois' ? eventLine(info) : familyId === 'interclub' ? interclubName(info) : family.label,
     discipline(info.format, info.category),
     familyId === 'tournois' ? info.round : null,
   ].filter(Boolean).join(' · ')
@@ -196,7 +223,7 @@ export function defaultDescription(
   const players = info.sides.flatMap(s => s.full.map((name, i) => ({ name, rank: s.ranks[i], club: s.club })))
   if (players.length) {
     out.push('', '👥 Joueurs')
-    for (const p of players) out.push(`• ${p.name}${p.club ? ` (${p.club})` : ''}${p.rank ? ` · ${p.rank}` : ''}`)
+    for (const p of players) out.push(`• ${p.name}${clubName(p.club) ? ` (${clubName(p.club)})` : ''}${p.rank ? ` · ${p.rank}` : ''}`)
   }
 
   if (opts.matchUrl) out.push('', `📊 Match point par point (score, service, temps forts) : ${opts.matchUrl}`)
@@ -216,7 +243,7 @@ export function clipDescription(
   opts: { setScores: [number, number][], winner: 0 | 1 | null, matchUrl: string | null, videoId: string | null },
 ): string {
   const lines = defaultDescription(info, familyId, { ...opts, chapters: [], total: 0 }).split('\n')
-  lines[0] = lines[0].replace('🏸 ', `🏸 ${format} · `)
+  lines[0] = lines[0]!.replace('🏸 ', `🏸 ${format} · `)
   const text = lines.join('\n').replace('#badminton', `#badminton #${format.toLowerCase()}`)
   return opts.videoId ? linkFullMatch(text, opts.videoId) : text
 }

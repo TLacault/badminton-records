@@ -243,13 +243,14 @@ async function uploaded(kind: KitKind) {
   const kit = kits.value[kind]
   if (kit || note.videoId) {
     // This render's video, by its id or its title: another video of the same kind linked earlier does not count.
-    const query = client.from('matches').select('id, source_match_id').neq('id', matchId).limit(1)
+    const query = client.from('matches').select('id, source_match_id, video_kind').neq('id', matchId).limit(1)
     // By title only a video put up after this render: a same-titled one linked
     // earlier (same pair, same day) is not it.
     const { data } = await (note.videoId ? query.eq('youtube_video_id', note.videoId) : query.eq('youtube_title', kit!.title.trim()).gte('youtube_published_at', new Date(kit!.at - 60_000).toISOString()))
     const row = data?.[0]
     if (!row) return false
-    if (row.source_match_id !== matchId) await client.from('matches').update({ source_match_id: matchId }).eq('id', row.id)
+    // The kind too: a title is free ("Interclub Talence x Chartrons | Doubles Hommes" says nothing of a Short).
+    if (row.source_match_id !== matchId || row.video_kind !== kind) await client.from('matches').update({ source_match_id: matchId, video_kind: kind }).eq('id', row.id)
   }
   await refreshLinked()
   if (!onChannel(kind)) return false

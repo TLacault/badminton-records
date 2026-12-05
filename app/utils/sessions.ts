@@ -1,3 +1,5 @@
+import { shortClub } from '~~/shared/publish'
+
 /**
  * A training session is not a stored entity — it is every match filmed on the
  * same day. Three to six of them, one after the other, in the same hall. The
@@ -24,6 +26,8 @@ export interface SessionFacts {
   source_match_id?: string | null
   event_name?: string | null
   match_types?: { slug?: string } | null
+  /** For an interclub: the visitors' club is the side-2 player's (slot 3). */
+  match_players?: { slot: number, players: { club?: string | null } | null }[] | null
 }
 
 /**
@@ -56,7 +60,10 @@ export interface Session<T = SessionMatch> {
   /** Matches played (see isPlayedMatch) and their total length. */
   matchCount: number
   totalSeconds: number
-  /** The event, when one of the day's matches is a tournament or championship. */
+  /**
+   * What the day was: the tournament's name, "Interclub Chartrons", or
+   * "Entrainement" for free play.
+   */
   eventName: string | null
 }
 
@@ -86,9 +93,7 @@ export function groupBySession<T>(
     if (facts.venue && (!session.venue || (isPlayedMatch(facts) && !session.matches.slice(0, -1).some(m => isPlayedMatch(read(m)))))) {
       session.venue = facts.venue
     }
-    if (!session.eventName && TOURNAMENT_SLUGS.has(facts.match_types?.slug ?? '') && facts.event_name?.trim()) {
-      session.eventName = facts.event_name.trim()
-    }
+    session.eventName = sessionName(session.eventName, facts)
     if (isPlayedMatch(facts)) {
       session.matchCount += 1
       session.totalSeconds += facts.youtube_duration_seconds ?? 0
@@ -97,6 +102,22 @@ export function groupBySession<T>(
 
   return sessions
 }
+
+/** A tournament's name beats an interclub, which beats free play; the first of each wins. */
+function sessionName(current: string | null, facts: SessionFacts): string | null {
+  const slug = facts.match_types?.slug ?? ''
+  if (TOURNAMENT_SLUGS.has(slug) && facts.event_name?.trim()) {
+    return current && !current.startsWith('Interclub') && current !== FREE_PLAY ? current : facts.event_name.trim()
+  }
+  if (slug === 'interclubs') {
+    if (current && current !== FREE_PLAY && current !== 'Interclub') return current
+    const away = shortClub(facts.match_players?.find(p => p.slot === 3)?.players?.club)
+    return away ? `Interclub ${away}` : 'Interclub'
+  }
+  if (slug === 'free-play') return current ?? FREE_PLAY
+  return current
+}
+const FREE_PLAY = 'Entrainement'
 
 /** `4520` → `1h 15m`. Session length, where seconds are noise. */
 export function formatSpan(seconds: number): string {

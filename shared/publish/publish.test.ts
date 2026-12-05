@@ -8,6 +8,8 @@ import {
   chapterStamp,
   clipDescription,
   clipTitle,
+  clubName,
+  shortClub,
   defaultDescription,
   defaultSettings,
   defaultThumbnailLines,
@@ -255,5 +257,24 @@ describe('picture adjust', async () => {
   })
   it('older settings read with no correction', () => {
     expect(readSettings({}).adjust.exposure).toBe(0)
+  })
+})
+
+describe('club names', () => {
+  it('drops a trailing Badminton everywhere, and the sports-union prefix in titles', () => {
+    expect(clubName('U.S.CHARTRONS BADMINTON')).toBe('U.S.CHARTRONS')
+    expect(clubName('Union Sportive Talence Badminton')).toBe('Union Sportive Talence')
+    expect(clubName('Badminton Omnisports Eulalien')).toBe('Badminton Omnisports Eulalien')
+    expect(shortClub('U.S.CHARTRONS BADMINTON')).toBe('Chartrons')
+    expect(shortClub('Union Sportive Talence Badminton')).toBe('Talence')
+    expect(shortClub('Asptt Agen')).toBe('Asptt Agen')
+    expect(shortClub('Ass.sm Pau')).toBe('Ass.sm Pau')
+  })
+
+  it('titles an interclub Short "Interclub Talence x Chartrons | Doubles Hommes"', () => {
+    const info: MatchInfo = { ...INFO, sides: [{ ...INFO.sides[0], club: 'Union Sportive Talence Badminton' }, { ...INFO.sides[1], club: 'U.S.CHARTRONS BADMINTON' }] }
+    expect(clipTitle(info, 'interclub', 'Shorts')).toBe('Interclub Talence x Chartrons | Doubles Hommes')
+    expect(defaultTitle(info, 'interclub')).toBe('Interclub Talence x Chartrons 2026 | DH Quarts de finale')
+    expect(defaultThumbnailLines(info, 'interclub')[0]).toBe('U.S.CHARTRONS')
   })
 })

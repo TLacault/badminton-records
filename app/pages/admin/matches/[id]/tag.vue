@@ -5,6 +5,7 @@ import type { BreakInput, MatchConfig, MatchFormat, RallyInput, Side, Slot } fro
 import type { PlayerInfoSource } from '~/utils/players'
 import { Redo2, RotateCcw, Tag, Undo2 } from '@lucide/vue'
 import { currentRallyAt } from '~~/shared/badminton'
+import { clubName } from '~~/shared/publish'
 
 // `wide` drops the admin layout's max-width: tagging wants every pixel it can
 // get for the point list.
@@ -66,7 +67,7 @@ const sideLabels = computed<Record<number, string>>(() => {
 const clubs = computed<Record<number, string | null>>(() => {
   const out: Record<number, string | null> = {}
   for (const p of bundle.value?.participants ?? []) {
-    out[p.slot] = (p.players as RosterRow | null)?.club ?? null
+    out[p.slot] = clubName((p.players as RosterRow | null)?.club) || null
   }
   return out
 })

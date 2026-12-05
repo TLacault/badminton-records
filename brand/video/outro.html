@@ -31,18 +31,20 @@
   .row.loser .name { opacity: .55; }
 
   /* End screen: Tim drags YouTube's elements onto these frames once, then imports them.
-     Sized on Studio's video tile at 1920×1080 (624×351, measured); each frame sits 8 px outside its tile. */
+     Everything an element covers stays inside Studio's safe area, measured in its editor at
+     1920×1080: x 75–1860, y 133–877 (a frame below ~877 gets its element pushed off it).
+     One row: subscribe, then two video tiles (624×351), each frame 8 px outside its tile. */
   #end { position: absolute; inset: 0; }
-  #e-logo { position: absolute; left: 495px; top: 90px; height: 130px; }
+  #e-logo { position: absolute; left: 50%; top: 40px; height: 130px; }
   .frame { position: absolute; border: 8px solid var(--c); box-sizing: border-box; }
-  #sub { left: 400px; top: 440px; width: 320px; height: 320px; border-radius: 50%; }
-  #v1 { left: 984px; top: 192px; width: 640px; height: 367px; }
-  #v2 { left: 984px; top: 612px; width: 640px; height: 367px; }
+  #sub { left: 106px; top: 455px; width: 320px; height: 320px; border-radius: 50%; }
+  #v1 { left: 498px; top: 432px; width: 640px; height: 367px; }
+  #v2 { left: 1182px; top: 432px; width: 640px; height: 367px; }
   .label { position: absolute; font: italic 700 36px/1 "Poppins BR"; letter-spacing: 3px; }
-  #l-sub { left: 400px; width: 320px; top: 790px; text-align: center; }
-  #l-v1 { left: 992px; top: 146px; }
-  #l-v2 { left: 992px; top: 568px; }
-  #e-thanks { position: absolute; left: 140px; top: 260px; width: 840px; text-align: center; font: italic 900 96px/0.9 "Barlow Condensed BR"; text-transform: uppercase; }
+  #l-sub { left: 106px; width: 320px; top: 815px; text-align: center; }
+  #l-v1 { left: 506px; top: 386px; }
+  #l-v2 { left: 1190px; top: 386px; }
+  #e-thanks { position: absolute; left: 0; right: 0; top: 200px; text-align: center; font: italic 900 96px/0.9 "Barlow Condensed BR"; text-transform: uppercase; }
   #e-thanks span { color: var(--c); }
 </style>
 </head>
@@ -102,10 +104,10 @@
   tl.to("#result", { opacity: 0, filter: "blur(10px)", y: -40, duration: 0.25, ease: "power3.in" }, 5.0);
 
   // End screen: 5.4 s → end. YouTube needs its elements on screen 5–20 s; these hold 9 s.
-  tl.fromTo("#e-logo", { scale: 1.8, opacity: 0, filter: "blur(10px)" }, { scale: 1, opacity: 1, filter: "blur(0px)", duration: 0.3, ease: "expo.out" }, 5.4);
+  tl.fromTo("#e-logo", { xPercent: -50, scale: 1.8, opacity: 0, filter: "blur(10px)" }, { xPercent: -50, scale: 1, opacity: 1, filter: "blur(0px)", duration: 0.3, ease: "expo.out" }, 5.4);
   tl.fromTo("#sub", { scale: 0, rotation: -90 }, { scale: 1, rotation: 0, duration: 0.5, ease: "expo.out" }, 5.55);
-  tl.fromTo("#v1", { x: 700, opacity: 0 }, { x: 0, opacity: 1, duration: 0.5, ease: "expo.out" }, 5.65);
-  tl.fromTo("#v2", { x: 700, opacity: 0 }, { x: 0, opacity: 1, duration: 0.5, ease: "expo.out" }, 5.75);
+  tl.fromTo("#v1", { y: 500, opacity: 0 }, { y: 0, opacity: 1, duration: 0.5, ease: "expo.out" }, 5.65);
+  tl.fromTo("#v2", { y: 500, opacity: 0 }, { y: 0, opacity: 1, duration: 0.5, ease: "expo.out" }, 5.75);
   tl.fromTo(["#l-sub", "#l-v1", "#l-v2"], { opacity: 0, filter: "blur(6px)" }, { opacity: 1, filter: "blur(0px)", duration: 0.18, ease: "power4.out", stagger: 0.08 }, 6.0);
   tl.fromTo("#e-thanks", { opacity: 0, filter: "blur(8px)" }, { opacity: 1, filter: "blur(0px)", duration: 0.2, ease: "power4.out" }, 5.5);
   window.__timelines["outro"] = tl;

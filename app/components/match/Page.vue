@@ -6,7 +6,7 @@ import type { ListRow } from '~/utils/videoFilters'
 import { ArrowLeft } from '@lucide/vue'
 import type { EditKind, EditMaps, EditPiece } from '~~/shared/publish'
 import { deriveMatch } from '~~/shared/badminton'
-import { mapToEdit } from '~~/shared/publish'
+import { clubName, mapToEdit } from '~~/shared/publish'
 import { LIST_SELECT, withSource } from '~/utils/matchSummary'
 import { decorate } from '~/utils/videoFilters'
 
@@ -99,7 +99,7 @@ const playerRows = computed<Record<string, PlayerInfoSource>>(() => {
 const clubs = computed<Record<number, string | null>>(() => {
   const out: Record<number, string | null> = {}
   for (const p of bundle.value?.participants ?? []) {
-    out[p.slot] = (p.players as RosterRow | null)?.club ?? null
+    out[p.slot] = clubName((p.players as RosterRow | null)?.club) || null
   }
   return out
 })
