@@ -15,8 +15,12 @@ export function useFilmstrip(url: Ref<string | null>, step = 1) {
   let video: HTMLVideoElement | null = null
   let canvas: HTMLCanvasElement | null = null
   let busy = false
+  /** Bumped on a new url: a grab still waiting on the old file's seek is abandoned, not waited for. */
+  let generation = 0
 
   watch(url, () => {
+    generation += 1
+    busy = false
     frames.clear()
     asked.clear()
     wanted.length = 0
@@ -29,6 +33,7 @@ export function useFilmstrip(url: Ref<string | null>, step = 1) {
   async function pump() {
     if (busy || !url.value || import.meta.server) return
     busy = true
+    const mine = generation
     try {
       if (!video) {
         video = document.createElement('video')
@@ -50,7 +55,7 @@ export function useFilmstrip(url: Ref<string | null>, step = 1) {
           el.addEventListener('seeked', () => resolve(), { once: true })
           el.currentTime = Math.min(second, (el.duration || second) - 0.05)
         })
-        if (el !== video) break
+        if (mine !== generation) return
         canvas!.getContext('2d')!.drawImage(el, 0, 0, canvas!.width, canvas!.height)
         frames.set(second, canvas!.toDataURL('image/jpeg', 0.6))
       }
@@ -59,7 +64,7 @@ export function useFilmstrip(url: Ref<string | null>, step = 1) {
       // An unreadable file leaves the blocks plain; nothing else depends on it.
     }
     finally {
-      busy = false
+      if (mine === generation) busy = false
     }
   }
 

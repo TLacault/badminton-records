@@ -26,9 +26,11 @@ export const CACHE_DIR = process.env.REEL_CACHE_DIR ?? join(process.cwd(), '.ree
 export const SOURCE_DIR = join(CACHE_DIR, 'source')
 export const MUSIC_DIR = join(CACHE_DIR, 'music')
 export const OUT_DIR = join(CACHE_DIR, 'out')
+/** Light copies of the sources, for the editor's preview only (renders read the source). */
+export const PROXY_DIR = join(CACHE_DIR, 'proxy')
 
 export async function ensureDirs() {
-  await Promise.all([SOURCE_DIR, MUSIC_DIR, OUT_DIR].map(dir => mkdir(dir, { recursive: true })))
+  await Promise.all([SOURCE_DIR, MUSIC_DIR, OUT_DIR, PROXY_DIR].map(dir => mkdir(dir, { recursive: true })))
 }
 
 /** Re-exported so a handler validating an id imports it from one place. */
@@ -385,8 +387,13 @@ export function musicPath(videoId: string): string {
   return join(MUSIC_DIR, `${videoId}.m4a`)
 }
 
+export function proxyPath(videoId: string): string {
+  return join(PROXY_DIR, `${videoId}.mp4`)
+}
+
 export async function removeSource(videoId: string) {
   await unlink(sourcePath(videoId)).catch(() => {})
+  await unlink(proxyPath(videoId)).catch(() => {})
 }
 
 /** The info.json yt-dlp leaves beside a track, for its title and length. */

@@ -10,7 +10,8 @@ import { captionFor, slipClip, trimClip } from '~~/shared/reel'
  * Mouse grammar:
  * - drag the strip, or scroll the wheel = scrub (pauses); ctrl+wheel = zoom
  * - click a shot = select it; click empty strip = seek there
- * - drag a selected shot's body = slide its footage (same length, another moment)
+ * - drag on a shot = scrub, like the strip; with Slide on (toolbar), dragging the
+ *   selected shot slides its footage instead (same length, another moment)
  * - drag a selected shot's white edges = trim (snaps to the playhead)
  * - hold a shot (~0.3s), then drag = reorder (the strip zooms out to show them all)
  * - double-click a shot = split it there
@@ -27,6 +28,8 @@ const props = defineProps<{
   sourceDuration: number
   /** A rally is being previewed on the stage: the strip steps back. */
   previewing?: boolean
+  /** Slide mode: dragging the selected shot moves its footage, not the strip. */
+  slide?: boolean
 }>()
 
 const emit = defineEmits<{
@@ -199,7 +202,7 @@ function onClipDown(event: PointerEvent, block: Block) {
   event.stopPropagation()
   hold()
   const id = block.piece.clip!.id
-  const timer = window.setTimeout(() => startReorder(id, event.clientX), 320)
+  const timer = window.setTimeout(() => startReorder(id, event.clientX), 450)
   drag = { kind: 'press', id, x0: event.clientX, t0: viewTime.value, timer, selected: id === props.selectedId }
   listen()
 }
@@ -258,7 +261,7 @@ function onMove(event: PointerEvent) {
     if (Math.abs(dx) < 4) return
     clearTimeout(d.timer)
     const block = blocks.value.find(b => b.piece.clip?.id === d.id)
-    if (d.selected && block) {
+    if (d.selected && props.slide && block) {
       const piece = block.piece
       drag = { kind: 'slip', id: d.id, x0: d.x0, clip: { ...piece.clip! }, startsAt: piece.startsAt, span: block.width / pps.value, recorded: false }
     }
@@ -423,7 +426,7 @@ defineExpose({ zoomBy })
           data-testid="reel-shot"
           class="relative h-full overflow-hidden rounded-md bg-us/45 transition-[opacity,filter] duration-150"
           :class="[
-            block.piece.clip!.id === selectedId ? 'cursor-grab' : 'cursor-pointer',
+            block.piece.clip!.id === selectedId && slide ? 'cursor-grab' : 'cursor-pointer',
             lifted?.id === block.piece.clip!.id ? 'opacity-30' : '',
           ]"
           @pointerdown="onClipDown($event, block)"
@@ -446,7 +449,8 @@ defineExpose({ zoomBy })
 
           <!-- Selected: the white frame and its two trim handles. -->
           <template v-if="block.piece.clip!.id === selectedId">
-            <div class="pointer-events-none absolute inset-0 rounded-md ring-[3px] ring-inset ring-white" />
+            <div class="pointer-events-none absolute inset-0 rounded-md ring-[3px] ring-inset" :class="slide ? 'ring-accent' : 'ring-white'" />
+            <span v-if="slide" class="pointer-events-none absolute right-5 top-1 rounded bg-accent px-1.5 font-display text-[0.5625rem] font-bold uppercase tracking-[0.1em] text-on-brand">⇆ Slide</span>
             <div
               class="absolute inset-y-0 left-0 grid w-3.5 cursor-ew-resize place-items-center rounded-l-md bg-white"
               data-testid="reel-trim-in"

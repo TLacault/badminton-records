@@ -3,7 +3,8 @@ import type { Database } from '~/types/database.types'
 import type { BreakInput, MatchConfig, MatchFormat, Side, Slot } from '~~/shared/badminton'
 import type { BoardState } from '~~/shared/publish'
 import type { ReelBrand, ReelClip, ReelJob, ReelMusic, ReelProject, TimelinePiece } from '~~/shared/reel'
-import { ClipboardPaste, Copy, CopyPlus, Gauge, Image as ImageIcon, Music, Pause, Play, Redo2, RotateCcw, Scissors, Sliders, Smartphone, Sparkles, SquareSplitHorizontal, Trash2, Undo2, ZoomIn, ZoomOut } from '@lucide/vue'
+import { ClipboardPaste, Keyboard, Copy, CopyPlus, Gauge, Image as ImageIcon, Music, Pause, Play, Redo2, RotateCcw, Scissors, Sliders, Smartphone, Sparkles, MoveHorizontal, SquareSplitHorizontal, Trash2, Undo2, ZoomIn, ZoomOut } from '@lucide/vue'
+import ReelGuide from './Guide.vue'
 import { deriveMatch } from '~~/shared/badminton'
 import { boardAt, boardChanges, boardKey, cardText, clipDescription, clipEditMap, clipTitle, defaultThumbnailLines, defaultTitle, FAMILIES, familyOf, matchResult, sideName, SITE_URL } from '~~/shared/publish'
 import {
@@ -394,6 +395,17 @@ function stepShot(delta: 1 | -1) {
   goTo(target.clip!.id)
 }
 
+/** Slide mode (toolbar): dragging the selected shot moves its footage instead of the strip. */
+const slideMode = ref(false)
+watch(selectedId, (id) => {
+  if (!id) slideMode.value = false
+})
+const guide = ref<{ showModal: () => void } | null>(null)
+
+onMounted(() => {
+  if (!props.matchId) watch(source.cached, cached => cached && source.ensureProxy(), { immediate: true })
+})
+
 // Speed: presets, or a slider on a log scale (¼× … 4×) that records one undo step per drag.
 const speedOpen = ref(false)
 let sliding = false
@@ -627,6 +639,7 @@ function onKeydown(event: KeyboardEvent) {
   if (key === ' ') { handled(); stage.value?.toggle() }
   else if (key === 'Escape') {
     if (preview.value) closePreview()
+    else if (slideMode.value) slideMode.value = false
     else if (speedOpen.value) speedOpen.value = false
     else selectedId.value = null
   }
@@ -644,6 +657,7 @@ function onKeydown(event: KeyboardEvent) {
   else if (key === 'q') trimToPlayhead('from')
   else if (key === 'w') trimToPlayhead('to')
   else if (key === 'Delete' || key === 'Backspace') { handled(); deleteShot() }
+  else if (key === '?') guide.value?.showModal()
   else if (key === '[' || key === ']') stepSpeed(key === '[' ? -1 : 1)
   else if (key === '=' || key === '+') timelineEl.value?.zoomBy(1.4)
   else if (key === '-') timelineEl.value?.zoomBy(1 / 1.4)
@@ -721,7 +735,7 @@ useSeoMeta({
             ref="stage"
             :pieces="stagePieces"
             :project="project"
-            :source-url="source.url.value"
+            :source-url="source.previewUrl.value"
             :video-id="project.videoId"
             :music-url="music.audioUrl.value"
             :intro-url="media('brand', drawn?.intro)"
@@ -746,6 +760,9 @@ useSeoMeta({
             </button>
             <button type="button" class="tool" :class="speedOpen ? 'tool-on' : ''" :disabled="!selected" title="Speed ([ and ] step it)" @click="speedOpen = !speedOpen">
               <Gauge :size="15" aria-hidden="true" /> {{ selected && selected.speed !== 1 ? `${selected.speed}×` : 'Speed' }}
+            </button>
+            <button type="button" class="tool" :class="slideMode ? 'tool-on' : ''" :disabled="!selected" :aria-pressed="slideMode" title="Slide: drag the selected shot to pick another moment of the match, same length (Esc leaves)" @click="slideMode = !slideMode">
+              <MoveHorizontal :size="15" aria-hidden="true" /> Slide
             </button>
             <button type="button" class="tool" :disabled="!selected" title="Cut (Ctrl+X)" @click="cutShot">
               <Scissors :size="15" aria-hidden="true" />
@@ -802,9 +819,10 @@ useSeoMeta({
             :pieces="pieces"
             :position="playhead"
             :selected-id="selectedId"
-            :source-url="source.url.value"
+            :source-url="source.previewUrl.value"
             :source-duration="sourceDuration"
             :previewing="Boolean(preview)"
+            :slide="slideMode"
             @seek="seekFilm"
             @pause="stage?.pause()"
             @select="id => (selectedId = id)"
@@ -816,8 +834,8 @@ useSeoMeta({
           <p v-if="preview" class="mt-2 text-xs text-ink-muted">
             Watching a rally · <kbd>Enter</kbd> adds it after {{ selected ? 'the selected shot' : 'the shot under the playhead' }} · <kbd>Esc</kbd> back to the film
           </p>
-          <p v-else class="mt-2 text-[0.6875rem] leading-relaxed text-ink-subtle">
-            Drag or scroll to scrub · click a shot to select · drag a selected shot to slide its footage, its white edges to trim · hold then drag to reorder · double-click or S to split · Q/W trim to the playhead · ↑↓ shots · ←→ 0.1s (⇧ 1s) · Alt+←→ move
+          <p v-else-if="source.proxyProgress.value !== null" class="mt-2 text-[0.6875rem] text-ink-subtle">
+            Making the fast preview copy · {{ Math.round(source.proxyProgress.value * 100) }}% — the preview plays from the 4K file until then, with stalls
           </p>
 
           <p class="mt-2 text-[0.6875rem] leading-relaxed text-ink-subtle">
@@ -833,6 +851,10 @@ useSeoMeta({
           <div class="mt-4">
             <!-- The bookends open the Shots tab: they are the first and last shot. -->
             <div v-if="tab === 'clips'">
+            <button type="button" class="btn btn-sm btn-ghost mb-3 w-full" @click="guide?.showModal()">
+              <Keyboard :size="14" aria-hidden="true" /> How to edit · mouse and keys <kbd class="ml-1 font-mono text-[0.625rem] text-ink-subtle">?</kbd>
+            </button>
+            <ReelGuide ref="guide" />
             <div class="mb-4 grid grid-cols-4 gap-1 rounded-xl border border-line bg-bg-deep p-1" role="group" :aria-label="$t('reel.bookends')">
               <template v-for="b in ['intro', 'outro'] as const" :key="b">
                 <button

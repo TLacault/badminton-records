@@ -88,9 +88,32 @@ export function useReelSource(videoId: Ref<string | null>) {
     }
   }
 
+  // ── The preview copy (see server/api/reel/proxy.post.ts) ──
+  const proxyJob = useReelJob()
+  const proxyReady = ref(false)
+
+  /** Asks for the light preview copy of a cached source; resolves once it exists. Called by the visible editor only. */
+  async function ensureProxy() {
+    if (!cached.value || !videoId.value || proxyReady.value || proxyJob.running.value) return
+    const id = videoId.value
+    try {
+      const started = await $fetch<{ ready: boolean, job: ReelJob | null }>('/api/reel/proxy', { method: 'POST', body: { videoId: id } })
+      if (!started.ready && started.job) await proxyJob.watch(started.job)
+      if (id === videoId.value) proxyReady.value = true
+    }
+    catch {
+      // The preview stays on the source: slower, never broken.
+    }
+  }
+  watch(videoId, () => (proxyReady.value = false))
+
+  /** What the preview plays: the light copy once made, else the source itself. */
+  const previewUrl = computed(() => (mode.value === 'cached' && proxyReady.value ? `/api/reel/media/proxy/${videoId.value}` : url.value))
+
   async function forget() {
     if (!videoId.value) return
     await $fetch(`/api/reel/source/${videoId.value}`, { method: 'DELETE' })
+    proxyReady.value = false
     await refresh()
   }
 
@@ -100,6 +123,9 @@ export function useReelSource(videoId: Ref<string | null>) {
     file,
     mode,
     url,
+    previewUrl,
+    ensureProxy,
+    proxyProgress: computed(() => (proxyJob.running.value ? proxyJob.progress.value ?? 0 : null)),
     cached,
     precise,
     duration,

@@ -185,29 +185,20 @@ const pictureOpacity = computed(() => {
   return Math.max(0, Math.min(1, fadeIn, fadeOut))
 })
 
-/** Black over the join, and over the head and tail of the reel. */
+/**
+ * Black over the head and tail of the reel. The joins are not drawn: one video
+ * element cannot crossfade, and a dip at every cut read as a stutter. The
+ * preview keeps the joins' timing, so it runs as long as the export.
+ */
 const veil = computed(() => {
-  const joining = playback.joining.value
   const position = playback.position.value
   const duration = playback.duration.value
   let opacity = 0
-  let colour = 'black'
-
-  if (joining) {
-    if (props.project.transition === 'fadeblack') opacity = Math.sin(joining * Math.PI)
-    else if (props.project.transition === 'flash') {
-      opacity = Math.sin(joining * Math.PI) * 0.85
-      colour = 'white'
-    }
-    else opacity = Math.sin(joining * Math.PI) * 0.55
-  }
-
   if (props.project.fadeEdges && duration && !props.bare) {
-    if (position < 0.5) opacity = Math.max(opacity, 1 - position / 0.5)
+    if (position < 0.5) opacity = 1 - position / 0.5
     if (position > duration - 0.8) opacity = Math.max(opacity, (position - (duration - 0.8)) / 0.8)
   }
-
-  return { opacity, colour }
+  return { opacity, colour: 'black' }
 })
 
 // ── Sound ───────────────────────────────────────────────────────────────────
