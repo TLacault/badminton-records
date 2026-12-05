@@ -1,6 +1,7 @@
 <script setup lang="ts">
-import type { ReelClip, TimelinePiece } from '~~/shared/reel'
-import { captionFor, slipClip, trimClip } from '~~/shared/reel'
+import type { Peaks } from '~/composables/useReelMusic'
+import type { ReelClip, ReelSong, TimelinePiece } from '~~/shared/reel'
+import { captionFor, slipClip, songGain, songSpan, songTimeAt, trimClip } from '~~/shared/reel'
 
 /**
  * The film, as a strip under a fixed playhead (Edits / CapCut): the strip
@@ -16,6 +17,11 @@ import { captionFor, slipClip, trimClip } from '~~/shared/reel'
  * - hold a shot (~0.3s), then drag = reorder (the strip zooms out to show them all)
  * - double-click a shot = split it there
  *
+ * Under the shots, the footage's own sound; under that, a lane per song. A
+ * selected song: drag it = move it in the film (snaps its start to the
+ * playhead), Slide on = move the song under it instead, white edges = trim,
+ * the dots on its top corners = fades, its white line = volume.
+ *
  * While a gesture runs the strip holds still (`held`) and the stage is sent
  * wherever the frame being decided is, then put back where it was.
  */
@@ -30,6 +36,13 @@ const props = defineProps<{
   previewing?: boolean
   /** Slide mode: dragging the selected shot moves its footage, not the strip. */
   slide?: boolean
+  songs: ReelSong[]
+  songPeaks: Map<string, Peaks>
+  /** The footage's sound (match or imported edit), in source seconds. */
+  soundPeaks: Peaks | null
+  /** The footage's sound level in the mix (matchAudio). */
+  soundVolume: number
+  selectedSongId: string | null
 }>()
 
 const emit = defineEmits<{
@@ -39,6 +52,8 @@ const emit = defineEmits<{
   split: [seconds: number]
   change: [id: string, patch: Partial<ReelClip>, record: boolean]
   reorder: [id: string, beforeId: string | null]
+  selectSong: [id: string | null]
+  songChange: [id: string, patch: Partial<ReelSong>, record: boolean]
 }>()
 
 const root = ref<HTMLElement | null>(null)
@@ -53,6 +68,16 @@ onBeforeUnmount(() => observer?.disconnect())
 const film = useFilmstrip(toRef(props, 'sourceUrl'))
 
 // ── View ─────────────────────────────────────────────────────────────────────
+
+// Lanes, top to bottom (px): ruler, shots, the footage's sound, one per song.
+const SHOTS_TOP = 28
+const SOUND_TOP = 96
+const SOUND_H = 26
+const SONG_TOP = 126
+const SONG_H = 38
+const SONG_GAP = 4
+const songTop = (i: number) => SONG_TOP + i * (SONG_H + SONG_GAP)
+const height = computed(() => songTop(Math.max(1, props.songs.length)) + 2)
 
 const MIN_PPS = 4
 const MAX_PPS = 400
@@ -145,6 +170,10 @@ type Drag =
   | { kind: 'slip', id: string, x0: number, clip: ReelClip, startsAt: number, span: number, recorded: boolean }
   | { kind: 'trim', id: string, edge: 'from' | 'to', x0: number, clip: ReelClip, index: number, startsAt: number, edgeX: number, overlap: number, recorded: boolean }
   | { kind: 'reorder', id: string, x0: number, pps: number }
+  | { kind: 'song-press', id: string, x0: number, t0: number, selected: boolean }
+  | { kind: 'song-move' | 'song-slip', id: string, x0: number, song: ReelSong, recorded: boolean }
+  | { kind: 'song-trim' | 'song-fade', id: string, edge: 'from' | 'to', x0: number, song: ReelSong, span: { from: number, to: number }, edgeX: number, recorded: boolean }
+  | { kind: 'song-volume', id: string, x0: number, y0: number, song: ReelSong, recorded: boolean }
 
 let drag: Drag | null = null
 /** The shot being reordered: where the pointer is, and which shot it would land before. */
@@ -245,17 +274,99 @@ function updateLifted(x: number) {
   lifted.value = { ...lifted.value, x, before: target?.piece.clip?.id ?? null }
 }
 
-function commit(d: Extract<Drag, { recorded: boolean }>, patch: Partial<ReelClip>) {
+function commit(d: Extract<Drag, { kind: 'slip' | 'trim' }>, patch: Partial<ReelClip>) {
   const changed = patch.from !== d.clip.from || patch.to !== d.clip.to
   if (!changed && !d.recorded) return
   emit('change', d.id, patch, !d.recorded)
   d.recorded = true
 }
 
+// ── Songs ────────────────────────────────────────────────────────────────────
+
+const spans = computed(() => props.songs.map(song => songSpan(song, duration.value)))
+const r3 = (v: number) => Math.round(v * 1000) / 1000
+
+/** Snaps a film second to the playhead when it lands within 8 px of it. */
+function snap(t: number) {
+  return Math.abs((t - viewTime.value) * pps.value) < 8 ? viewTime.value : t
+}
+
+function commitSong(d: { id: string, song: ReelSong, recorded: boolean }, patch: Partial<ReelSong>) {
+  const changed = (Object.keys(patch) as (keyof ReelSong)[]).some(k => patch[k] !== d.song[k])
+  if (!changed && !d.recorded) return
+  emit('songChange', d.id, patch, !d.recorded)
+  d.recorded = true
+}
+
+function onSongDown(event: PointerEvent, song: ReelSong) {
+  if (event.button !== 0 || drag) return
+  event.stopPropagation()
+  hold()
+  drag = { kind: 'song-press', id: song.id, x0: event.clientX, t0: viewTime.value, selected: song.id === props.selectedSongId }
+  listen()
+}
+
+function onSongHandle(event: PointerEvent, song: ReelSong, i: number, kind: 'song-trim' | 'song-fade' | 'song-volume', edge: 'from' | 'to' = 'from') {
+  if (event.button !== 0 || drag) return
+  event.stopPropagation()
+  hold()
+  const span = spans.value[i]!
+  drag = kind === 'song-volume'
+    ? { kind, id: song.id, x0: event.clientX, y0: event.clientY, song: { ...song }, recorded: false }
+    : { kind, id: song.id, edge, x0: event.clientX, song: { ...song }, span: { ...span }, edgeX: edge === 'from' ? span.from : span.to, recorded: false }
+  listen()
+}
+
+function onSongMove(d: Drag, event: PointerEvent, dx: number) {
+  const seconds = dx / pps.value
+  if (d.kind === 'song-press') {
+    if (Math.abs(dx) < 4) return
+    const song = props.songs.find(s => s.id === d.id)
+    drag = d.selected && song
+      ? { kind: props.slide ? 'song-slip' : 'song-move', id: d.id, x0: d.x0, song: { ...song }, recorded: false }
+      : { kind: 'scrub', x0: d.x0, t0: d.t0, moved: true }
+    onMove(event)
+  }
+  else if (d.kind === 'song-move') {
+    commitSong(d, { at: r3(Math.max(0, snap(d.song.at + seconds))) })
+  }
+  else if (d.kind === 'song-slip') {
+    // The song moves under its place: dragging right brings earlier music in.
+    const ceiling = d.song.loop ? Infinity : Math.max(0, d.song.duration - 0.1)
+    commitSong(d, { startAt: r3(Math.min(ceiling, Math.max(0, d.song.startAt - seconds))) })
+  }
+  else if (d.kind === 'song-trim') {
+    const length = d.span.to - d.span.from
+    if (d.edge === 'from') {
+      // The music stays where it was in the film: the start moves over it.
+      let cut = snap(d.span.from + seconds) - d.span.from
+      cut = Math.min(Math.max(cut, -d.song.at, -d.song.startAt), length - 0.2)
+      commitSong(d, { at: r3(d.song.at + cut), startAt: r3(d.song.startAt + cut), length: r3(length - cut) })
+    }
+    else {
+      const ceiling = d.song.loop ? Infinity : d.song.duration - d.song.startAt
+      commitSong(d, { length: r3(Math.min(ceiling, Math.max(0.2, snap(d.span.to + seconds) - d.span.from))) })
+    }
+  }
+  else if (d.kind === 'song-fade') {
+    const length = d.span.to - d.span.from
+    if (d.edge === 'from') commitSong(d, { fadeIn: r3(Math.min(length - d.song.fadeOut, Math.max(0, d.song.fadeIn + seconds))) })
+    else commitSong(d, { fadeOut: r3(Math.min(length - d.song.fadeIn, Math.max(0, d.song.fadeOut - seconds))) })
+  }
+  else if (d.kind === 'song-volume') {
+    const volume = d.song.volume - ((event.clientY - d.y0) / (SONG_H - 6)) * 1.5
+    commitSong(d, { volume: Math.round(Math.min(1.5, Math.max(0, volume)) * 100) / 100 })
+  }
+}
+
 function onMove(event: PointerEvent) {
   const d = drag
   if (!d) return
   const dx = event.clientX - d.x0
+  if (d.kind.startsWith('song')) {
+    onSongMove(d, event, dx)
+    return
+  }
 
   if (d.kind === 'press') {
     if (Math.abs(dx) < 4) return
@@ -317,6 +428,13 @@ function onUp(event: PointerEvent) {
   if (d.kind === 'press') {
     clearTimeout(d.timer)
     emit('select', d.id)
+    release(false)
+  }
+  else if (d.kind === 'song-press') {
+    emit('selectSong', d.id)
+    release(false)
+  }
+  else if (d.kind.startsWith('song')) {
     release(false)
   }
   else if (d.kind === 'scrub') {
@@ -383,6 +501,119 @@ const insertX = computed(() => {
   return l.before ? target.left : target.left + target.width
 })
 
+// ── Waveforms (one canvas, in screen space, redrawn as the strip moves) ──────
+
+const canvas = ref<HTMLCanvasElement | null>(null)
+const norms = new WeakMap<Peaks, number>()
+function norm(p: Peaks) {
+  let n = norms.get(p)
+  if (n === undefined) {
+    n = Math.max(0.0001, ...p.peaks) * 0.9
+    norms.set(p, n)
+  }
+  return n
+}
+/** The loudest reading between two seconds of a file. */
+function loudest(p: Peaks, from: number, to: number) {
+  const i0 = Math.max(0, Math.floor(from / p.interval))
+  const i1 = Math.min(p.peaks.length - 1, Math.max(i0, Math.floor(to / p.interval)))
+  let v = 0
+  for (let i = i0; i <= i1; i++) v = Math.max(v, p.peaks[i] ?? 0)
+  return v
+}
+
+function colour(name: string, fallback: string) {
+  return root.value ? getComputedStyle(root.value).getPropertyValue(name).trim() || fallback : fallback
+}
+
+function draw() {
+  const c = canvas.value
+  const w = width.value
+  const h = height.value
+  if (!c || !w) return
+  const dpr = window.devicePixelRatio || 1
+  if (c.width !== Math.round(w * dpr) || c.height !== Math.round(h * dpr)) {
+    c.width = Math.round(w * dpr)
+    c.height = Math.round(h * dpr)
+  }
+  const ctx = c.getContext('2d')!
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0)
+  ctx.clearRect(0, 0, w, h)
+  const x = (t: number) => offset.value + t * pps.value
+  const us = colour('--color-us', '#3b82f6')
+  const them = colour('--color-them', '#cb2543')
+
+  // The footage's sound, under each shot, at the level it is mixed.
+  ctx.fillStyle = 'rgba(255,255,255,0.03)'
+  ctx.fillRect(0, SOUND_TOP, w, SOUND_H)
+  const sound = props.soundPeaks
+  if (sound) {
+    ctx.fillStyle = us
+    const n = norm(sound)
+    for (const block of blocks.value) {
+      if (block.piece.kind !== 'clip') continue
+      const x0 = offset.value + block.left
+      const x1 = x0 + block.width
+      for (let px = Math.max(0, Math.floor(x0)); px < Math.min(w, x1); px += 2) {
+        const s0 = block.piece.from + ((px - x0) / pps.value) * block.piece.speed
+        const level = Math.min(1, (loudest(sound, s0, s0 + (2 / pps.value) * block.piece.speed) / n) * props.soundVolume)
+        const bar = Math.max(1, level * (SOUND_H - 4))
+        ctx.fillRect(px, SOUND_TOP + (SOUND_H - bar) / 2, 1.5, bar)
+      }
+    }
+  }
+
+  // Each song: its waveform, its fade-and-volume envelope, its name.
+  ctx.font = '600 10px ui-sans-serif, system-ui'
+  props.songs.forEach((song, i) => {
+    const top = songTop(i)
+    const span = spans.value[i]!
+    const x0 = x(span.from)
+    const x1 = x(span.to)
+    if (x1 < 0 || x0 > w) return
+    const selected = song.id === props.selectedSongId
+    ctx.fillStyle = 'rgba(203,37,67,0.18)'
+    ctx.beginPath()
+    ctx.roundRect(x0, top, Math.max(2, x1 - x0), SONG_H, 6)
+    ctx.fill()
+    const p = props.songPeaks.get(song.audioId)
+    if (p) {
+      const n = norm(p)
+      ctx.fillStyle = them
+      for (let px = Math.max(0, Math.floor(x0)); px < Math.min(w, x1); px += 2) {
+        const t = span.from + (px - x0) / pps.value
+        const st = songTimeAt(song, t)
+        const level = Math.min(1, (loudest(p, st, st + 2 / pps.value) / n) * Math.max(0.15, songGain(song, t, duration.value)))
+        const bar = Math.max(1, level * (SONG_H - 8))
+        ctx.fillRect(px, top + (SONG_H - bar) / 2, 1.5, bar)
+      }
+    }
+    // Envelope: up through the fade in, along at the volume, down through the fade out.
+    const y = (gain: number) => top + SONG_H - 3 - (gain / 1.5) * (SONG_H - 6)
+    ctx.strokeStyle = selected ? '#fff' : 'rgba(255,255,255,0.55)'
+    ctx.lineWidth = selected ? 1.5 : 1
+    ctx.beginPath()
+    ctx.moveTo(x0, y(0))
+    ctx.lineTo(x0 + song.fadeIn * pps.value, y(song.volume))
+    ctx.lineTo(x1 - song.fadeOut * pps.value, y(song.volume))
+    ctx.lineTo(x1, y(0))
+    ctx.stroke()
+    if (selected) {
+      ctx.lineWidth = 2
+      ctx.beginPath()
+      ctx.roundRect(x0 + 1, top + 1, Math.max(2, x1 - x0 - 2), SONG_H - 2, 6)
+      ctx.stroke()
+    }
+    ctx.fillStyle = 'rgba(255,255,255,0.9)'
+    ctx.fillText(`${song.title || 'Song'} · ${Math.round(song.volume * 100)}%`, Math.max(x0 + 8, 6), top + 12, Math.max(0, x1 - Math.max(x0 + 8, 6) - 8))
+  })
+}
+
+watchEffect(draw, { flush: 'post' })
+
+/** Where a song's volume line sits in its lane (px from the lane top). */
+const volumeY = (song: ReelSong) => SONG_H - 3 - (song.volume / 1.5) * (SONG_H - 6)
+
 defineExpose({ zoomBy })
 </script>
 
@@ -390,8 +621,9 @@ defineExpose({ zoomBy })
   <div
     ref="root"
     data-testid="reel-timeline"
-    class="relative h-[6.75rem] touch-none select-none overflow-hidden rounded-xl border border-line bg-bg-deep transition-opacity duration-200"
+    class="relative touch-none select-none overflow-hidden rounded-xl border border-line bg-bg-deep transition-opacity duration-200"
     :class="[previewing ? 'opacity-40' : '', lifted ? 'cursor-grabbing' : 'cursor-ew-resize']"
+    :style="{ height: `${height}px` }"
     @pointerdown="onDown"
     @wheel.prevent="onWheel"
   >
@@ -406,7 +638,33 @@ defineExpose({ zoomBy })
     </div>
 
     <!-- The film -->
-    <div class="absolute left-0 top-7" :style="{ height: `${TRACK}px`, transform: `translateX(${offset}px)` }">
+    <canvas ref="canvas" class="pointer-events-none absolute left-0 top-0" :style="{ width: `${width}px`, height: `${height}px` }" />
+
+    <!-- Songs: invisible hit areas over the canvas, and the handles of the selected one. -->
+    <div class="absolute left-0 top-0" :style="{ transform: `translateX(${offset}px)` }">
+      <div
+        v-for="(song, i) in songs"
+        :key="song.id"
+        data-testid="reel-song"
+        class="absolute"
+        :class="song.id === selectedSongId ? (slide ? 'cursor-grab' : 'cursor-move') : 'cursor-pointer'"
+        :style="{ top: `${songTop(i)}px`, height: `${SONG_H}px`, left: `${spans[i]!.from * pps}px`, width: `${Math.max(2, (spans[i]!.to - spans[i]!.from) * pps)}px` }"
+        @pointerdown="onSongDown($event, song)"
+      >
+        <template v-if="song.id === selectedSongId">
+          <div class="absolute inset-y-0 left-0 w-2 cursor-ew-resize rounded-l-md bg-white" title="Trim the start" @pointerdown="onSongHandle($event, song, i, 'song-trim', 'from')" />
+          <div class="absolute inset-y-0 right-0 w-2 cursor-ew-resize rounded-r-md bg-white" title="Trim the end" @pointerdown="onSongHandle($event, song, i, 'song-trim', 'to')" />
+          <div class="absolute top-0.5 size-3 -translate-x-1/2 cursor-ew-resize rounded-full border-2 border-white bg-them" :style="{ left: `${8 + song.fadeIn * pps}px` }" title="Fade in" @pointerdown="onSongHandle($event, song, i, 'song-fade', 'from')" />
+          <div class="absolute top-0.5 size-3 translate-x-1/2 cursor-ew-resize rounded-full border-2 border-white bg-them" :style="{ right: `${8 + song.fadeOut * pps}px` }" title="Fade out" @pointerdown="onSongHandle($event, song, i, 'song-fade', 'to')" />
+          <div class="absolute h-2.5 -translate-y-1/2 cursor-ns-resize" :style="{ top: `${volumeY(song)}px`, left: `${12 + song.fadeIn * pps}px`, right: `${12 + song.fadeOut * pps}px` }" title="Volume: drag up or down" @pointerdown="onSongHandle($event, song, i, 'song-volume')" />
+        </template>
+      </div>
+    </div>
+    <p v-if="!songs.length" class="pointer-events-none absolute left-3 text-[0.625rem] uppercase tracking-[0.1em] text-ink-subtle" :style="{ top: `${SONG_TOP + 13}px` }">
+      Music · add a song in the Music tab
+    </p>
+
+    <div class="absolute left-0" :style="{ top: `${SHOTS_TOP}px`, height: `${TRACK}px`, transform: `translateX(${offset}px)` }">
       <div
         v-for="block in blocks"
         :key="block.piece.id"

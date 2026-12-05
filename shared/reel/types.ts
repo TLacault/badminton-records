@@ -41,6 +41,34 @@ export interface ReelClip {
   setNumber: number | null
 }
 
+/**
+ * A song on its own track under the film. Several can play; each sits at a
+ * film second and plays a stretch of its file from `startAt`, with its own
+ * volume and fades. The audio lives on the host as `.reel-cache/music/<audioId>.m4a`.
+ */
+export interface ReelSong {
+  id: string
+  /** A YouTube id, or `file-<hash>` for an uploaded file. */
+  audioId: string
+  title: string
+  /** What was pasted (a link), or the file's name. */
+  url: string
+  /** The file's length. */
+  duration: number
+  /** Film second the song comes in at. */
+  at: number
+  /** Second of the song heard at `at`. */
+  startAt: number
+  /** Seconds it plays; null = until the film (or, not looping, the song) ends. */
+  length: number | null
+  /** 0–1.5. */
+  volume: number
+  fadeIn: number
+  fadeOut: number
+  /** Past its end the song starts over from its top. */
+  loop: boolean
+}
+
 export type MusicKind = 'none' | 'youtube' | 'file'
 
 export interface ReelMusic {
@@ -146,6 +174,8 @@ export interface ReelProject {
    * Null / missing = the match. `id` names `.reel-cache/import/<id>.mp4`.
    */
   imported?: { id: string, name: string, duration: number } | null
+  /** The music, one track per song (older projects carried a single `music`: migrated by migrateSongs). */
+  songs?: ReelSong[]
   /** Picture correction on every shot, over its look (missing in older projects: read through readAdjust). */
   adjust?: Adjust
 }

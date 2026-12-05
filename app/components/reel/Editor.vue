@@ -2,7 +2,7 @@
 import type { Database } from '~/types/database.types'
 import type { BreakInput, MatchConfig, MatchFormat, Side, Slot } from '~~/shared/badminton'
 import type { BoardState } from '~~/shared/publish'
-import type { ReelBrand, ReelClip, ReelJob, ReelMusic, ReelProject, TimelinePiece } from '~~/shared/reel'
+import type { ReelBrand, ReelClip, ReelJob, ReelProject, ReelSong, TimelinePiece } from '~~/shared/reel'
 import { ClipboardPaste, Keyboard, Copy, CopyPlus, Gauge, Image as ImageIcon, Music, Pause, Play, Redo2, RotateCcw, Scissors, Sliders, Smartphone, Sparkles, MoveHorizontal, SquareSplitHorizontal, Trash2, Undo2, ZoomIn, ZoomOut } from '@lucide/vue'
 import ReelGuide from './Guide.vue'
 import { deriveMatch } from '~~/shared/badminton'
@@ -61,7 +61,7 @@ const { caps, canRender, refresh: refreshCapabilities } = useReelCapabilities()
 
 const videoId = computed(() => project.value.videoId)
 const source = useReelSource(videoId)
-const music = useReelMusic(project, patch)
+const music = useReelMusic(project, edit)
 const renderJob = useReelJob()
 
 const selectedId = ref<string | null>(null)
@@ -438,9 +438,6 @@ function stepShot(delta: 1 | -1) {
 
 /** Slide mode (toolbar): dragging the selected shot moves its footage instead of the strip. */
 const slideMode = ref(false)
-watch(selectedId, (id) => {
-  if (!id) slideMode.value = false
-})
 const guide = ref<{ showModal: () => void } | null>(null)
 
 onMounted(() => {
@@ -522,25 +519,39 @@ async function copy(what: 'title' | 'description') {
 
 // ── Music ───────────────────────────────────────────────────────────────────
 
-function patchMusic(change: Partial<ReelMusic>) {
-  patch({ music: { ...project.value.music, ...change } })
-}
-
-/**
- * The window follows the reel. Adding a clip makes the film longer, and a song
- * that was trimmed to the old length would run out — so as long as auto-fit is
- * on, the slice is re-chosen whenever the length changes.
- */
-// Debounced: a trim drag changes the length on every move, and the refit is its own undo step.
-let fitTimer: ReturnType<typeof setTimeout> | undefined
-watch(filmSeconds, (seconds) => {
-  clearTimeout(fitTimer)
-  fitTimer = setTimeout(() => {
-    if (project.value.music.autoFit && project.value.music.kind !== 'none' && seconds > 0) music.autoFit(seconds)
-  }, 400)
+/** The selected music track (a song lane on the timeline); exclusive with a selected shot. */
+const selectedSongId = ref<string | null>(null)
+const selectedSong = computed(() => music.songs.value.find(s => s.id === selectedSongId.value) ?? null)
+watch(selectedId, id => id && (selectedSongId.value = null))
+watch(selectedSongId, id => id && (selectedId.value = null))
+watch(() => selectedId.value ?? selectedSongId.value, (id) => {
+  if (!id) slideMode.value = false
 })
 
-onMounted(() => music.rehydrate())
+function patchSong(id: string, change: Partial<ReelSong>, record = true) {
+  edit((draft) => {
+    const song = draft.songs?.find(s => s.id === id)
+    if (song) Object.assign(song, change)
+  }, { record })
+}
+
+function removeSong(id: string) {
+  edit((draft) => {
+    draft.songs = (draft.songs ?? []).filter(s => s.id !== id)
+  })
+  if (selectedSongId.value === id) selectedSongId.value = null
+}
+
+async function addSong(from: { url?: string, file?: File }) {
+  const at = playhead.value >= filmSeconds.value - 0.5 ? 0 : playhead.value
+  const id = from.file ? await music.importFile(from.file, at, filmSeconds.value) : await music.importUrl(from.url!, at, filmSeconds.value)
+  if (id) selectedSongId.value = id
+}
+
+// The footage's sound under the shots: the import's, else the match file's (on this host).
+watch(() => imported.value?.id ?? (source.cached.value ? project.value.videoId : null), () => {
+  music.loadSound(imported.value ? `import/${imported.value.id}` : source.cached.value && project.value.videoId ? `source/${project.value.videoId}` : null)
+}, { immediate: true })
 
 // ── Scoreboard ──────────────────────────────────────────────────────────────
 
@@ -651,7 +662,7 @@ defineExpose({
 async function onOpenProject(file: File) {
   await openFile(file)
   selectedId.value = null
-  music.rehydrate()
+  selectedSongId.value = null
 }
 
 // ── Keyboard ────────────────────────────────────────────────────────────────
@@ -682,6 +693,7 @@ function onKeydown(event: KeyboardEvent) {
   else if (key === 'Escape') {
     if (preview.value) closePreview()
     else if (slideMode.value) slideMode.value = false
+    else if (selectedSongId.value) selectedSongId.value = null
     else if (speedOpen.value) speedOpen.value = false
     else selectedId.value = null
   }
@@ -689,7 +701,9 @@ function onKeydown(event: KeyboardEvent) {
   else if (key === 'ArrowLeft' || key === 'ArrowRight') {
     handled()
     const sign = key === 'ArrowLeft' ? -1 : 1
-    if (event.altKey && selectedId.value) moveClip(selectedId.value, sign)
+    // A selected song: nudge it a frame (1/60 s; Shift 0.1 s) to line a beat up on a hit.
+    if (event.altKey && selectedSong.value) patchSong(selectedSong.value.id, { at: Math.max(0, Math.round((selectedSong.value.at + sign * (event.shiftKey ? 0.1 : 1 / 60)) * 1000) / 1000) })
+    else if (event.altKey && selectedId.value) moveClip(selectedId.value, sign)
     else seekFilm(playhead.value + sign * (event.shiftKey ? 1 : 0.1))
   }
   else if (key === 'ArrowUp' || key === 'ArrowDown') { handled(); stepShot(key === 'ArrowUp' ? -1 : 1) }
@@ -698,7 +712,11 @@ function onKeydown(event: KeyboardEvent) {
   else if (key === 's' || key === 'b') split()
   else if (key === 'q') trimToPlayhead('from')
   else if (key === 'w') trimToPlayhead('to')
-  else if (key === 'Delete' || key === 'Backspace') { handled(); deleteShot() }
+  else if (key === 'Delete' || key === 'Backspace') {
+    handled()
+    if (selectedSongId.value) removeSong(selectedSongId.value)
+    else deleteShot()
+  }
   else if (key === '?') guide.value?.showModal()
   else if (key === '[' || key === ']') stepSpeed(key === '[' ? -1 : 1)
   else if (key === '=' || key === '+') timelineEl.value?.zoomBy(1.4)
@@ -779,7 +797,7 @@ useSeoMeta({
             :project="project"
             :source-url="footageUrl"
             :video-id="project.videoId"
-            :music-url="music.audioUrl.value"
+            :songs="music.songs.value"
             :intro-url="media('brand', drawn?.intro)"
             :outro-url="media('brand', drawn?.outro)"
             :frame-url="orientation === 'portrait' ? media('brand', drawn?.frame) : null"
@@ -803,7 +821,7 @@ useSeoMeta({
             <button type="button" class="tool" :class="speedOpen ? 'tool-on' : ''" :disabled="!selected" title="Speed ([ and ] step it)" @click="speedOpen = !speedOpen">
               <Gauge :size="15" aria-hidden="true" /> {{ selected && selected.speed !== 1 ? `${selected.speed}×` : 'Speed' }}
             </button>
-            <button type="button" class="tool" :class="slideMode ? 'tool-on' : ''" :disabled="!selected" :aria-pressed="slideMode" title="Slide: drag the selected shot to pick another moment of the match, same length (Esc leaves)" @click="slideMode = !slideMode">
+            <button type="button" class="tool" :class="slideMode ? 'tool-on' : ''" :disabled="!selected && !selectedSong" :aria-pressed="slideMode" title="Slide: drag the selected shot to pick another moment of the match, same length (Esc leaves)" @click="slideMode = !slideMode">
               <MoveHorizontal :size="15" aria-hidden="true" /> Slide
             </button>
             <button type="button" class="tool" :disabled="!selected" title="Cut (Ctrl+X)" @click="cutShot">
@@ -865,9 +883,16 @@ useSeoMeta({
             :source-duration="sourceDuration"
             :previewing="Boolean(preview)"
             :slide="slideMode"
+            :songs="music.songs.value"
+            :song-peaks="music.peaks"
+            :sound-peaks="music.soundPeaks.value"
+            :sound-volume="project.output.matchAudio"
+            :selected-song-id="selectedSongId"
+            @select-song="id => (selectedSongId = id)"
+            @song-change="patchSong"
             @seek="seekFilm"
             @pause="stage?.pause()"
-            @select="id => (selectedId = id)"
+            @select="id => { selectedId = id; if (!id) selectedSongId = null }"
             @split="split"
             @change="(id, change, record) => updateClip(id, change, { record })"
             @reorder="reorder"
@@ -943,20 +968,22 @@ useSeoMeta({
 
             <ReelMusicPanel
               v-else-if="tab === 'music'"
-              :music="project.music"
-              :track="music.track.value"
-              :need="filmSeconds"
+              :songs="music.songs.value"
+              :selected="selectedSong"
+              :film="filmSeconds"
+              :playhead="playhead"
               :can-download="caps?.download ?? false"
               :importing="music.importing.value"
               :progress="music.progress.value"
               :error="music.error.value"
-              :match-audio="project.output.matchAudio"
-              @import="url => music.importUrl(url, filmSeconds)"
-              @attach="file => music.attachFile(file, filmSeconds)"
-              @auto-fit="music.autoFit(filmSeconds)"
-              @patch="patchMusic"
-              @match-audio="value => patch({ output: { ...project.output, matchAudio: value } })"
-              @clear="music.clear()"
+              :sound-volume="project.output.matchAudio"
+              @import-url="url => addSong({ url })"
+              @import-file="file => addSong({ file })"
+              @select="id => (selectedSongId = id)"
+              @patch="change => selectedSongId && patchSong(selectedSongId, change)"
+              @remove="selectedSongId && removeSong(selectedSongId)"
+              @auto-fit="selectedSongId && music.autoFit(selectedSongId, filmSeconds)"
+              @sound-volume="value => patch({ output: { ...project.output, matchAudio: value } })"
             />
 
             <ReelLookPanel

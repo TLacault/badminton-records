@@ -1,5 +1,5 @@
-import type { ReelClip, ReelProject } from '~~/shared/reel'
-import { activeClips, adjustFilter, FRAME_IN_SECONDS, outSeconds, SHORT_FRAME, showsScoreboard } from '~~/shared/reel'
+import type { ReelClip, ReelProject, ReelSong } from '~~/shared/reel'
+import { activeClips, adjustFilter, FRAME_IN_SECONDS, outSeconds, SHORT_FRAME, showsScoreboard, songSpan } from '~~/shared/reel'
 
 /**
  * The render, as an argv.
@@ -31,7 +31,8 @@ export const isHdr = (transfer?: string) => transfer === 'smpte2084' || transfer
 export interface RenderInputs {
   project: ReelProject
   source: MediaFacts
-  music: MediaFacts | null
+  /** The song tracks whose files are on this host, each with its file's facts. */
+  songs?: { song: ReelSong, facts: MediaFacts }[]
   intro: MediaFacts | null
   outro: MediaFacts | null
   /** The vertical frame (mp4 loop, 1080×1920) the clips sit in; null = black bands. */
@@ -173,7 +174,7 @@ function bookendChain(project: ReelProject, width: number, height: number): stri
 }
 
 export function buildRenderPlan(inputs: RenderInputs): RenderPlan {
-  const { project, source, music, intro, outro, outputPath } = inputs
+  const { project, source, intro, outro, outputPath } = inputs
   const frame = inputs.frame ?? null
   const clips = activeClips(project)
   if (!clips.length) throw new Error('Nothing to render: the reel has no clips')
@@ -352,23 +353,31 @@ export function buildRenderPlan(inputs: RenderInputs): RenderPlan {
 
   const duration = running
 
-  if (music) {
-    // Trimmed to the film rather than faded out early: the song is chosen to
-    // be exactly this long, and `duration=first` in the mix would otherwise
-    // let a short track end the audio ahead of the picture.
-    // Too short for the reel: the song starts over from its top (-stream_loop),
-    // rather than the mix running out into match sound alone.
-    const loops = project.music.loop && music.duration - project.music.startAt < duration
-    args.push(...(loops ? ['-stream_loop', '-1'] : []), '-ss', round(project.music.startAt), '-i', music.path)
+  // Each song on its own input: from its `startAt`, cut to its span, faded,
+  // set to its volume and delayed to the film second it comes in at.
+  const mixed: string[] = []
+  for (const { song, facts } of inputs.songs ?? []) {
+    const { from, to } = songSpan(song, duration)
+    const length = to - from
+    if (length <= 0.05) continue
+    // Too short for its span: the file starts over from its top (-stream_loop).
+    const loops = song.loop && facts.duration - song.startAt < length
+    args.push(...(loops ? ['-stream_loop', '-1'] : []), '-ss', round(song.startAt), '-i', facts.path)
     const at = index++
-    const fadeOutAt = Math.max(0, duration - project.music.fadeOutSeconds)
+    const delay = Math.round(from * 1000)
+    const label = `m${mixed.length}`
     filters.push(
-      `[${at}:a]atrim=0:${round(duration)},asetpts=PTS-STARTPTS,aresample=48000`
-      + `,afade=t=in:st=0:d=${round(project.music.fadeInSeconds)}`
-      + `,afade=t=out:st=${round(fadeOutAt)}:d=${round(project.music.fadeOutSeconds)}`
-      + `,volume=${round(project.music.volume)}[mus]`,
-      `[${audioLabel}][mus]amix=inputs=2:duration=first:dropout_transition=0:normalize=0[amixed]`,
+      `[${at}:a]atrim=0:${round(length)},asetpts=PTS-STARTPTS,aresample=48000`
+      + (song.fadeIn > 0 ? `,afade=t=in:st=0:d=${round(song.fadeIn)}` : '')
+      + (song.fadeOut > 0 ? `,afade=t=out:st=${round(Math.max(0, length - song.fadeOut))}:d=${round(song.fadeOut)}` : '')
+      + `,volume=${round(song.volume)}`
+      + (delay ? `,adelay=${delay}|${delay}` : '')
+      + `[${label}]`,
     )
+    mixed.push(label)
+  }
+  if (mixed.length) {
+    filters.push(`[${audioLabel}]${mixed.map(m => `[${m}]`).join('')}amix=inputs=${mixed.length + 1}:duration=first:dropout_transition=0:normalize=0[amixed]`)
     audioLabel = 'amixed'
   }
 

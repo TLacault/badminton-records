@@ -2,7 +2,7 @@ import type { BoardState } from '~~/shared/publish'
 import type { ReelBrand, ReelProject } from '~~/shared/reel'
 import { rename, rm, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
-import { activeClips, emptyProject, GRADES, ORIENTATIONS, readAdjust, showsScoreboard, TRANSITIONS } from '~~/shared/reel'
+import { activeClips, emptyProject, GRADES, migrateSongs, ORIENTATIONS, readAdjust, showsScoreboard, TRANSITIONS } from '~~/shared/reel'
 import { hasHyperframes, reelBrand, sanitiseBrand, scoreboardStills } from '../../utils/publish'
 import { stillsList } from '../../utils/publishFfmpeg'
 import {
@@ -91,6 +91,21 @@ function sanitise(raw: Partial<ReelProject>): ReelProject {
       matchAudio: clamp(raw.output?.matchAudio, 0, 2, 0.35),
     },
     adjust: readAdjust(raw.adjust),
+    // Ids name files on this host: nothing but the shape our ids take.
+    songs: migrateSongs(raw).slice(0, 12).filter(song => /^[\w-]{6,64}$/.test(String(song?.audioId))).map((song, i) => ({
+      id: `s${i}`,
+      audioId: String(song.audioId),
+      title: '',
+      url: '',
+      duration: clamp(song.duration, 0, 36_000, 0),
+      at: clamp(song.at, 0, 86_400, 0),
+      startAt: clamp(song.startAt, 0, 36_000, 0),
+      length: song.length === null || song.length === undefined ? null : clamp(song.length, 0.05, 86_400, 1),
+      volume: clamp(song.volume, 0, 2, 0.85),
+      fadeIn: clamp(song.fadeIn, 0, 30, 0),
+      fadeOut: clamp(song.fadeOut, 0, 30, 0),
+      loop: song.loop !== false,
+    })),
     imported: raw.imported && /^[a-f0-9]{16}$/.test(String(raw.imported.id))
       ? { id: String(raw.imported.id), name: String(raw.imported.name ?? '').slice(0, 120), duration: clamp(raw.imported.duration, 0, 86_400, 0) }
       : null,
@@ -125,10 +140,12 @@ export default defineEventHandler(async (event) => {
   // The branding is drawn per match and orientation (cached); a host without
   // HyperFrames still renders, with black bands and no bookends.
   const brand = brandText && await hasHyperframes() ? (await reelBrand(brandText, project.orientation, project.details[project.orientation])).paths : null
-  const music = project.music.videoId ? musicPath(project.music.videoId) : null
-  const [source, musicFacts, intro, outro] = await Promise.all([
+  const songs = (await Promise.all((project.songs ?? []).map(async (song) => {
+    const path = musicPath(song.audioId)
+    return await exists(path) ? { song, facts: await probe(path) } : null
+  }))).filter(s => s !== null)
+  const [source, intro, outro] = await Promise.all([
     probe(sourceFile),
-    music && await exists(music) ? probe(music) : null,
     project.intro && brand ? probe(brand.intro) : null,
     project.outro && brand ? probe(brand.outro) : null,
   ])
@@ -142,7 +159,7 @@ export default defineEventHandler(async (event) => {
 
   // Named after the edit rather than after the moment: exporting the same reel
   // twice is a download, not a re-render.
-  const name = renderName({ project, brand, boards, source: source.duration, hdr: source.hdr, music: musicFacts?.duration ?? null })
+  const name = renderName({ project, brand, boards, source: source.duration, hdr: source.hdr, songs: songs.map(s => s.facts.duration) })
   const outputPath = join(OUT_DIR, `${name}.mp4`)
   const partPath = join(OUT_DIR, `${name}.part.mp4`)
 
@@ -167,7 +184,7 @@ export default defineEventHandler(async (event) => {
   const plan = buildRenderPlan({
     project,
     source,
-    music: musicFacts,
+    songs,
     intro,
     outro,
     frame: brand?.frame ?? null,

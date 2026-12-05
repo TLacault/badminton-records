@@ -1,5 +1,5 @@
 import type { BreakInput, RallyState } from '../badminton/types'
-import type { GradeId, ReelClip, ReelProject, RenderSegment, TransitionId } from './types'
+import type { GradeId, ReelClip, ReelProject, ReelSong, RenderSegment, TransitionId } from './types'
 import { highlightSpans } from '../badminton/playback'
 import { NO_ADJUST } from './adjust'
 import { DEFAULT_DETAILS } from './types'
@@ -67,6 +67,7 @@ export function emptyProject(): ReelProject {
     thumbnail: { lines: [null, null], show: [true, true] },
     description: null,
     adjust: { ...NO_ADJUST },
+    songs: [],
   }
 }
 
@@ -368,6 +369,52 @@ export function fitMusicStart(
   return Math.min(latest, best)
 }
 
+// ── Songs ───────────────────────────────────────────────────────────────────
+
+/** A song on the film's clock: [from, to) in film seconds, cut at the film's end. */
+export function songSpan(song: ReelSong, film: number): { from: number, to: number } {
+  const from = Math.max(0, song.at)
+  const playable = song.loop || !song.duration ? Infinity : Math.max(0, song.duration - song.startAt)
+  const to = Math.min(film, from + Math.min(song.length ?? Infinity, playable))
+  return { from, to: Math.max(from, to) }
+}
+
+/** The song's gain at film second `t`: its volume under the fade ramps, 0 outside its span (what the render's afades do). */
+export function songGain(song: ReelSong, t: number, film: number): number {
+  const { from, to } = songSpan(song, film)
+  if (t < from || t >= to) return 0
+  const fadeIn = song.fadeIn > 0 ? Math.min(1, (t - from) / song.fadeIn) : 1
+  const fadeOut = song.fadeOut > 0 ? Math.min(1, (to - t) / song.fadeOut) : 1
+  return song.volume * Math.max(0, Math.min(fadeIn, fadeOut))
+}
+
+/** Second of the song file heard at film second `t` (looping back to its top, as -stream_loop does). */
+export function songTimeAt(song: ReelSong, t: number): number {
+  const at = song.startAt + (t - song.at)
+  return song.loop && song.duration && at >= song.duration ? (at - song.duration) % song.duration : at
+}
+
+/** The single `music` of older projects as a song track; browser-only files (never renderable) are dropped. */
+export function migrateSongs(project: Partial<ReelProject>): ReelSong[] {
+  if (Array.isArray(project.songs)) return project.songs
+  const m = project.music
+  if (!m || m.kind !== 'youtube' || !m.videoId) return []
+  return [{
+    id: clipId(),
+    audioId: m.videoId,
+    title: m.title,
+    url: m.url,
+    duration: m.duration,
+    at: 0,
+    startAt: m.startAt,
+    length: null,
+    volume: m.volume,
+    fadeIn: m.fadeInSeconds,
+    fadeOut: m.fadeOutSeconds,
+    loop: m.loop,
+  }]
+}
+
 /** Reads a `.clip` (or older `.reel`) file back, filling in anything a older version lacked. */
 export function parseProject(raw: string): ReelProject {
   const parsed = JSON.parse(raw) as Partial<ReelProject>
@@ -378,6 +425,7 @@ export function parseProject(raw: string): ReelProject {
     scoreboard: { ...base.scoreboard, ...parsed.scoreboard },
     version: 1,
     music: { ...base.music, ...(parsed.music ?? {}) },
+    songs: migrateSongs(parsed),
     details: {
       portrait: { ...base.details.portrait, ...parsed.details?.portrait },
       landscape: { ...base.details.landscape, ...parsed.details?.landscape },

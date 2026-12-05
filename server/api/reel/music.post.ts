@@ -13,8 +13,8 @@ import {
   startJob,
 } from '../../utils/reel'
 
-/** One reading every quarter second — fine enough to draw, cheap enough to send. */
-const INTERVAL = 0.25
+/** Twenty readings a second: fine enough to line a beat up on, small enough to send. */
+const INTERVAL = 0.05
 
 /**
  * Fetches a song and measures it.
@@ -40,7 +40,14 @@ export default defineEventHandler(async (event) => {
   const meta = join(MUSIC_DIR, `${videoId}.json`)
 
   if (await exists(audio) && await exists(meta)) {
-    return { ready: true, videoId, job: null, track: JSON.parse(await readFile(meta, 'utf8')) }
+    const track = JSON.parse(await readFile(meta, 'utf8'))
+    // Measured before the finer readings: measured again, once.
+    if (track.interval !== INTERVAL) {
+      track.peaks = (await loudnessPeaks(audio, INTERVAL)).map(p => Math.round(p * 1000) / 1000)
+      track.interval = INTERVAL
+      await writeFile(meta, JSON.stringify(track))
+    }
+    return { ready: true, videoId, job: null, track }
   }
 
   const job = startJob('music', `music:${videoId}`, async (report) => {

@@ -11,7 +11,11 @@ import {
   makeClip,
   parseProject,
   pieceAt,
+  migrateSongs,
   slipClip,
+  songGain,
+  songSpan,
+  songTimeAt,
   splitClip,
   trimClip,
   sourceTimeAt,
@@ -237,5 +241,36 @@ describe('editing a shot', () => {
     expect(trimClip(clip, 'from', 25).from).toBeCloseTo(20 - 0.4)
     expect(trimClip(clip, 'to', 50, 30).to).toBe(30)
     expect(trimClip(clip, 'to', 0).to).toBeCloseTo(10.4)
+  })
+})
+
+describe('songs', () => {
+  const song = { id: 's', audioId: 'abcdefghijk', title: '', url: '', duration: 30, at: 2, startAt: 10, length: null, volume: 1, fadeIn: 1, fadeOut: 2, loop: false }
+
+  it('plays from its film second to the end of the film, or of the song when it does not loop', () => {
+    expect(songSpan(song, 60)).toEqual({ from: 2, to: 22 })
+    expect(songSpan({ ...song, loop: true }, 60)).toEqual({ from: 2, to: 60 })
+    expect(songSpan({ ...song, length: 5 }, 60)).toEqual({ from: 2, to: 7 })
+    expect(songSpan(song, 12)).toEqual({ from: 2, to: 12 })
+  })
+
+  it('fades in from its start and out to its end, silent outside', () => {
+    expect(songGain(song, 1, 60)).toBe(0)
+    expect(songGain(song, 2.5, 60)).toBeCloseTo(0.5)
+    expect(songGain(song, 10, 60)).toBe(1)
+    expect(songGain(song, 21, 60)).toBeCloseTo(0.5)
+    expect(songGain(song, 22, 60)).toBe(0)
+  })
+
+  it('maps film time into the song, looping back to its top', () => {
+    expect(songTimeAt(song, 2)).toBe(10)
+    expect(songTimeAt({ ...song, loop: true }, 25)).toBe(3)
+  })
+
+  it('turns an older project\'s single song into a track at the start', () => {
+    const music = { ...emptyProject().music, kind: 'youtube' as const, videoId: 'abcdefghijk', startAt: 42 }
+    expect(migrateSongs({ music })).toMatchObject([{ audioId: 'abcdefghijk', at: 0, startAt: 42, length: null }])
+    expect(migrateSongs({ music: { ...music, kind: 'file' } })).toEqual([])
+    expect(migrateSongs({ music, songs: [] })).toEqual([])
   })
 })

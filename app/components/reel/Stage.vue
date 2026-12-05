@@ -1,9 +1,9 @@
 <script setup lang="ts">
-import type { ReelProject, TimelinePiece } from '~~/shared/reel'
+import type { ReelProject, ReelSong, TimelinePiece } from '~~/shared/reel'
 import type { PieceMedia, ReelControls } from '~/composables/useReelPlayback'
 import { Pause, Play, SkipBack, SkipForward, Volume2, VolumeX } from '@lucide/vue'
 import type { BoardState } from '~~/shared/publish'
-import { adjustCss, FRAME_IN_SECONDS, SHORT_FRAME, showsScoreboard } from '~~/shared/reel'
+import { adjustCss, FRAME_IN_SECONDS, SHORT_FRAME, showsScoreboard, songGain, songTimeAt } from '~~/shared/reel'
 
 /**
  * The preview.
@@ -24,7 +24,8 @@ const props = defineProps<{
   /** A file on disk or a cached copy. Null means the YouTube embed. */
   sourceUrl: string | null
   videoId: string | null
-  musicUrl: string | null
+  /** The music tracks, each played by its own audio element. */
+  songs: ReelSong[]
   introUrl: string | null
   outroUrl: string | null
   /** The portrait frame loop (mp4) the clips sit in; null = black bands. */
@@ -52,7 +53,8 @@ const pieces = computed(() => props.pieces)
 
 const sourceEl = ref<HTMLVideoElement | null>(null)
 const bookendEl = ref<HTMLVideoElement | null>(null)
-const musicEl = ref<HTMLAudioElement | null>(null)
+/** By song id: refs collected in a v-for do not keep the list's order. */
+const songEls = new Map<string, HTMLAudioElement>()
 const embedHost = ref<HTMLElement | null>(null)
 
 const embedded = computed(() => !props.sourceUrl && Boolean(props.videoId))
@@ -115,7 +117,7 @@ const controls: ReelControls = {
     bookendEl.value?.pause()
     sourceEl.value?.pause()
     if (embedded.value) embed.pause()
-    musicEl.value?.pause()
+    for (const el of songEls.values()) el.pause()
   },
   rate: (value) => {
     if (sourceEl.value) sourceEl.value.playbackRate = value
@@ -204,23 +206,29 @@ const veil = computed(() => {
 // ── Sound ───────────────────────────────────────────────────────────────────
 
 /**
- * The song rides along beside the picture rather than being cut into it.
- *
- * Nudged back into place whenever it drifts a quarter of a second, which it
- * does constantly: every clip boundary is a seek, and a seek on a video
- * element takes as long as it takes.
+ * Each song rides beside the picture on its own element, put back in place
+ * whenever it drifts 80 ms from the film clock (every cut is a seek on the
+ * video, which takes as long as it takes). Its volume follows the same fade
+ * envelope as the render; an element cannot go past 100 %, so a boost is
+ * heard at 100 % here.
  */
 function syncMusic() {
-  const el = musicEl.value
-  if (!el || !props.musicUrl) return
-  let wanted = props.project.music.startAt + playback.position.value
-  // Looped, as the render loops it: past the end, the song starts over from its top.
-  const length = props.project.music.duration
-  if (props.project.music.loop && length && wanted >= length) wanted = (wanted - length) % length
-  if (Math.abs(el.currentTime - wanted) > 0.25) el.currentTime = wanted
-  el.volume = muted.value ? 0 : Math.min(1, props.project.music.volume)
-  if (playback.playing.value && el.paused) el.play().catch(() => {})
-  if (!playback.playing.value && !el.paused) el.pause()
+  const t = playback.position.value
+  const film = playback.duration.value
+  props.songs.forEach((song) => {
+    const el = songEls.get(song.id)
+    if (!el) return
+    const gain = songGain(song, t, film)
+    const audible = gain > 0 || (t >= song.at && t < song.at + 0.05)
+    el.volume = muted.value ? 0 : Math.min(1, gain)
+    if (!playback.playing.value || !audible) {
+      if (!el.paused) el.pause()
+      return
+    }
+    const wanted = songTimeAt(song, t)
+    if (Math.abs(el.currentTime - wanted) > 0.08) el.currentTime = wanted
+    if (el.paused) el.play().catch(() => {})
+  })
 }
 
 function syncVolume() {
@@ -462,6 +470,6 @@ defineExpose({
       </div>
     </div>
 
-    <audio ref="musicEl" :src="musicUrl ?? undefined" preload="auto" class="hidden" />
+    <audio v-for="song in songs" :key="song.id" :ref="el => el ? songEls.set(song.id, el as HTMLAudioElement) : songEls.delete(song.id)" :src="`/api/reel/media/music/${song.audioId}`" preload="auto" class="hidden" />
   </div>
 </template>

@@ -35,7 +35,6 @@ describe('buildRenderPlan', () => {
     const plan = buildRenderPlan({
       project: project({ clips: [makeClip(10, 20)] }),
       source,
-      music: null,
       intro: null,
       outro: null,
       frame: '/hf/short-frame.mp4',
@@ -51,7 +50,7 @@ describe('buildRenderPlan', () => {
   it('builds the frame in on the first clip and plays it backwards at the end of the last', () => {
     const plan = buildRenderPlan({
       project: project({ clips: [makeClip(10, 20), makeClip(30, 40)] }),
-      source, music: null, intro: null, outro: null,
+      source, intro: null, outro: null,
       frame: '/hf/short-frame.mp4',
       frameIn: '/hf/short-frame-in.mp4',
       outputPath: '/out.mp4',
@@ -71,7 +70,7 @@ describe('buildRenderPlan', () => {
   it('lays the full video scoreboard over each clip when the score is printed', () => {
     const plan = buildRenderPlan({
       project: project({ scoreboard: { portrait: false, landscape: true }, orientation: 'landscape', clips: [makeClip(10, 20)] }),
-      source, music: null, intro: null, outro: null,
+      source, intro: null, outro: null,
       scoreLists: ['/out/x-score0.ffconcat'],
       outputPath: '/out.mp4',
     })
@@ -81,10 +80,11 @@ describe('buildRenderPlan', () => {
   })
 
   it('loops a song shorter than the reel, and only then', () => {
+    const song = (loop: boolean, seconds: number) => ({ id: 's', audioId: 'abcdefghijk', title: '', url: '', duration: seconds, at: 0, startAt: 0, length: null, volume: 1, fadeIn: 0, fadeOut: 0, loop })
     const run = (loop: boolean, songSeconds: number) => buildRenderPlan({
-      project: project({ clips: [makeClip(10, 40)], music: { ...project().music, videoId: 'abcdefghijk', loop } }),
+      project: project({ clips: [makeClip(10, 40)] }),
       source, intro: null, outro: null,
-      music: { path: '/song.m4a', duration: songSeconds, hasAudio: true },
+      songs: [{ song: song(loop, songSeconds), facts: { path: '/song.m4a', duration: songSeconds, hasAudio: true } }],
       outputPath: '/out.mp4',
     }).steps.flatMap(step => step.args).join(' ')
     expect(run(true, 20)).toContain('-stream_loop -1 -ss 0 -i /song.m4a')
@@ -93,14 +93,14 @@ describe('buildRenderPlan', () => {
   })
 
   it('pads to black bands without a frame', () => {
-    const plan = buildRenderPlan({ project: project({ clips: [makeClip(10, 20)] }), source, music: null, intro: null, outro: null, outputPath: '/out.mp4' })
+    const plan = buildRenderPlan({ project: project({ clips: [makeClip(10, 20)] }), source, intro: null, outro: null, outputPath: '/out.mp4' })
     expect(graph(plan)).toContain('pad=1080:1920:0:560:color=black')
   })
 
   it('fills a 16:9 picture in landscape, with no frame or bands', () => {
     const plan = buildRenderPlan({
       project: project({ orientation: 'landscape', clips: [makeClip(10, 20)] }),
-      source, music: null, intro: null, outro: null,
+      source, intro: null, outro: null,
       frame: '/hf/short-frame.mp4',
       outputPath: '/out.mp4',
     })
@@ -113,7 +113,6 @@ describe('buildRenderPlan', () => {
     expect(() => buildRenderPlan({
       project: project(),
       source,
-      music: null,
       intro: null,
       outro: null,
       outputPath: '/out.mp4',
@@ -124,7 +123,6 @@ describe('buildRenderPlan', () => {
     const plan = buildRenderPlan({
       project: project({ clips: [makeClip(10, 20), makeClip(100, 104)] }),
       source,
-      music: null,
       intro: null,
       outro: null,
       outputPath: '/out.mp4',
@@ -139,7 +137,6 @@ describe('buildRenderPlan', () => {
     const cut = buildRenderPlan({
       project: project({ clips, transition: 'cut' }),
       source,
-      music: null,
       intro: null,
       outro: null,
       outputPath: '/out.mp4',
@@ -147,7 +144,6 @@ describe('buildRenderPlan', () => {
     const faded = buildRenderPlan({
       project: project({ clips, transition: 'crossfade', transitionSeconds: 0.5 }),
       source,
-      music: null,
       intro: null,
       outro: null,
       outputPath: '/out.mp4',
@@ -172,7 +168,6 @@ describe('buildRenderPlan', () => {
     const plan = buildRenderPlan({
       project: project({ clips: [makeClip(0, 10), makeClip(20, 30), makeClip(40, 50)], intro: true }),
       source,
-      music: null,
       intro: { path: '/hf/intro.mp4', duration: 3, hasAudio: false },
       outro: null,
       outputPath: '/out/x.part.mp4',
@@ -193,7 +188,6 @@ describe('buildRenderPlan', () => {
     const plan = buildRenderPlan({
       project: project({ clips: [makeClip(0, 8, { speed: 0.5 })] }),
       source,
-      music: null,
       intro: null,
       outro: null,
       outputPath: '/out.mp4',
@@ -208,7 +202,6 @@ describe('buildRenderPlan', () => {
     const plan = buildRenderPlan({
       project: project({ clips: [makeClip(0, 5)], intro: true }),
       source,
-      music: null,
       intro: { path: '/public/reel/intro.mp4', duration: 3, hasAudio: false },
       outro: null,
       outputPath: '/out.mp4',
@@ -218,32 +211,23 @@ describe('buildRenderPlan', () => {
     expect(plan.duration).toBe(7.6)
   })
 
-  it('trims the song to the film and fades it out at the end', () => {
+  it('places each song at its film second, cut to its span, faded and at its volume', () => {
+    const base = { title: '', url: '', duration: 200, loop: false, fadeIn: 0 }
     const plan = buildRenderPlan({
-      project: project({
-        clips: [makeClip(0, 10)],
-        music: { ...emptyProject().music, kind: 'youtube', videoId: 'zzzzzzzzzzz', startAt: 42, fadeOutSeconds: 2 },
-      }),
+      project: project({ clips: [makeClip(0, 10)] }),
       source,
-      music: { path: '/cache/music/zzz.m4a', duration: 200, hasAudio: true },
+      songs: [
+        { song: { ...base, id: 'a', audioId: 'zzzzzzzzzzz', at: 0, startAt: 42, length: null, volume: 0.8, fadeOut: 2 }, facts: { path: '/cache/music/zzz.m4a', duration: 200, hasAudio: true } },
+        { song: { ...base, id: 'b', audioId: 'yyyyyyyyyyy', at: 2.5, startAt: 0, length: 3, volume: 1.2, fadeOut: 0, fadeIn: 0.5 }, facts: { path: '/cache/music/yyy.m4a', duration: 200, hasAudio: true } },
+      ],
       intro: null,
       outro: null,
       outputPath: '/out.mp4',
     })
 
     expect(argv(plan).join(' ')).toContain('-ss 42 -i /cache/music/zzz.m4a')
-    expect(graph(plan)).toContain('atrim=0:10')
-    expect(graph(plan)).toContain('afade=t=out:st=8:d=2')
-    expect(graph(plan)).toContain('amix=inputs=2')
+    expect(graph(plan)).toContain('atrim=0:10,asetpts=PTS-STARTPTS,aresample=48000,afade=t=out:st=8:d=2,volume=0.8[m0]')
+    expect(graph(plan)).toContain('atrim=0:3,asetpts=PTS-STARTPTS,aresample=48000,afade=t=in:st=0:d=0.5,volume=1.2,adelay=2500|2500[m1]')
+    expect(graph(plan)).toContain('[m0][m1]amix=inputs=3')
   })
 })
-
-describe('atempoChain', () => {
-  it('chains past the filter\'s own limits', () => {
-    expect(atempoChain(1)).toEqual([])
-    expect(atempoChain(0.5)).toEqual(['atempo=0.5'])
-    expect(atempoChain(0.25)).toEqual(['atempo=0.5', 'atempo=0.5'])
-    expect(atempoChain(2)).toEqual(['atempo=2'])
-  })
-})
-

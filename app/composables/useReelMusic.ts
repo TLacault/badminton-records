@@ -1,178 +1,128 @@
-import type { ReelJob, ReelProject, ReelTrack } from '~~/shared/reel'
-import { fitMusicStart, parseVideoIdLoose } from '~~/shared/reel'
+import type { ReelJob, ReelProject, ReelSong, ReelTrack } from '~~/shared/reel'
+import { useReelJob } from './useReelJob'
+import { clipId, fitMusicStart, parseVideoIdLoose, songSpan } from '~~/shared/reel'
+
+export interface Peaks { interval: number, peaks: number[] }
 
 /**
- * The song: fetched, measured, and trimmed to the length of the reel.
+ * The music tracks: songs fetched (YouTube) or uploaded (a file), each filed
+ * on the host so the render can mix it, each measured (twenty loudness
+ * readings a second) so the timeline can draw it and a beat can be lined up.
  *
- * Measuring is what makes the trim automatic. A loudness envelope tells us
- * where the track is at its loudest for exactly as long as the reel runs,
- * which is the chorus in almost every song anyone cuts highlights to — so the
- * default window is the one a person would have hunted for with a scrub bar.
- *
- * A YouTube link needs a host with yt-dlp; a file dropped in is decoded and
- * measured in the browser instead, which is the same feature with no server.
+ * Also the loudness of the footage itself (the match, or an imported edit),
+ * drawn under the shots: that is what a song is synced against.
  */
 export function useReelMusic(
   project: Ref<ReelProject>,
-  patch: (change: Partial<ReelProject>) => void,
+  edit: (change: (draft: ReelProject) => void, options?: { record?: boolean }) => void,
 ) {
-  const { canDownload } = useReelCapabilities()
-  const importing = useReelJob()
-
-  const track = useState<ReelTrack | null>('reel-track', () => null)
-  const localUrl = ref<string | null>(null)
+  const job = useReelJob()
   const error = ref<string | null>(null)
+  /** Measurements by audio id; filled as songs are added or a saved project opens. */
+  const peaks = reactive(new Map<string, Peaks>())
+  const soundPeaks = ref<Peaks | null>(null)
 
-  /** Where the preview reads the audio from, server copy or dropped file. */
-  const audioUrl = computed(() => {
-    if (project.value.music.kind === 'file') return localUrl.value
-    const id = project.value.music.videoId
-    return id && track.value?.videoId === id ? `/api/reel/media/music/${id}` : null
-  })
+  const songs = computed(() => project.value.songs ?? [])
+  const url = (song: ReelSong) => `/api/reel/media/music/${song.audioId}`
 
-  function applyTrack(next: ReelTrack, kind: 'youtube' | 'file', url: string) {
-    track.value = next
-    patch({
-      music: {
-        ...project.value.music,
-        kind,
-        url,
-        videoId: kind === 'youtube' ? next.videoId : null,
-        title: next.title,
-        duration: next.duration,
-      },
+  /** A new track at film second `at`: the loudest stretch of the song that fills the rest of the film. */
+  function add(track: ReelTrack, source: string, at: number, film: number) {
+    peaks.set(track.videoId, { interval: track.interval, peaks: track.peaks })
+    const need = Math.max(1, film - at)
+    const song: ReelSong = {
+      id: clipId(),
+      audioId: track.videoId,
+      title: track.title,
+      url: source,
+      duration: track.duration,
+      at: Math.round(at * 1000) / 1000,
+      startAt: Math.round(fitMusicStart(track.peaks, track.interval, need, track.duration) * 100) / 100,
+      length: null,
+      volume: 0.85,
+      fadeIn: 1.2,
+      fadeOut: 2,
+      loop: true,
+    }
+    edit((draft) => {
+      draft.songs = [...(draft.songs ?? []), song]
     })
+    return song.id
   }
 
-  async function importUrl(raw: string, need: number) {
+  async function importUrl(raw: string, at: number, film: number): Promise<string | null> {
     error.value = null
     const videoId = parseVideoIdLoose(raw)
     if (!videoId) {
       error.value = 'That does not look like a YouTube link'
-      return
+      return null
     }
-
-    // Without a server that can fetch it, the link is still worth keeping: the
-    // preview plays the song straight from YouTube, and the project carries
-    // the link to a host that can render.
-    if (!canDownload.value) {
-      patch({
-        music: { ...project.value.music, kind: 'youtube', url: raw, videoId, title: raw, duration: 0 },
-      })
-      return
-    }
-
     try {
-      const started = await $fetch<{ ready: boolean, job: ReelJob | null, track?: ReelTrack }>(
-        '/api/reel/music',
-        { method: 'POST', body: { url: raw } },
-      )
-      const result = started.ready
-        ? { track: started.track }
-        : await importing.watch(started.job!) as { track?: ReelTrack }
+      const started = await $fetch<{ ready: boolean, job: ReelJob | null, track?: ReelTrack }>('/api/reel/music', { method: 'POST', body: { url: raw } })
+      const result = started.ready ? { track: started.track } : await job.watch(started.job!) as { track?: ReelTrack }
       if (!result.track) throw new Error('The track came back empty')
-      applyTrack(result.track, 'youtube', raw)
-      autoFit(need)
+      return add(result.track, raw, at, film)
     }
     catch (cause) {
-      error.value = cause instanceof Error ? cause.message : String(cause)
+      error.value = (cause as { statusMessage?: string })?.statusMessage ?? (cause instanceof Error ? cause.message : String(cause))
+      return null
     }
   }
 
-  /**
-   * A dropped file, measured the same way the server measures a download —
-   * decoded once, then read as RMS over quarter-second buckets.
-   */
-  async function attachFile(file: File, need: number) {
+  async function importFile(file: File, at: number, film: number): Promise<string | null> {
     error.value = null
     try {
-      if (localUrl.value) URL.revokeObjectURL(localUrl.value)
-      localUrl.value = URL.createObjectURL(file)
-
-      const context = new AudioContext()
-      const buffer = await context.decodeAudioData(await file.arrayBuffer())
-      const samples = buffer.getChannelData(0)
-      const interval = 0.25
-      const perBucket = Math.max(1, Math.round(buffer.sampleRate * interval))
-      const peaks: number[] = []
-
-      for (let start = 0; start < samples.length; start += perBucket) {
-        let sum = 0
-        const end = Math.min(samples.length, start + perBucket)
-        for (let i = start; i < end; i++) sum += samples[i]! * samples[i]!
-        peaks.push(Math.sqrt(sum / Math.max(1, end - start)))
-      }
-      await context.close()
-
-      applyTrack(
-        { videoId: '', title: file.name.replace(/\.[^.]+$/, ''), duration: buffer.duration, interval, peaks },
-        'file',
-        file.name,
-      )
-      autoFit(need)
+      const started = await $fetch<{ job: ReelJob }>(`/api/reel/music-file?name=${encodeURIComponent(file.name)}`, { method: 'POST', body: file })
+      const result = await job.watch(started.job) as { track?: ReelTrack }
+      if (!result.track) throw new Error('The song came back empty')
+      return add(result.track, file.name, at, film)
     }
     catch (cause) {
-      error.value = cause instanceof Error ? cause.message : 'That file could not be decoded'
+      error.value = (cause as { statusMessage?: string })?.statusMessage ?? (cause instanceof Error ? cause.message : String(cause))
+      return null
     }
   }
 
-  /** Re-picks the window for a reel of `need` seconds. */
-  function autoFit(need: number) {
-    const music = project.value.music
-    const duration = track.value?.duration ?? music.duration
-    if (!duration) return
-    const startAt = fitMusicStart(
-      track.value?.peaks ?? [],
-      track.value?.interval ?? 0.25,
-      need,
-      duration,
-    )
-    patch({ music: { ...music, startAt: Math.round(startAt * 100) / 100 } })
+  /** Re-picks the song's loudest window for the length it plays. */
+  function autoFit(id: string, film: number) {
+    const song = songs.value.find(s => s.id === id)
+    const measured = song && peaks.get(song.audioId)
+    if (!song || !measured) return
+    const span = songSpan(song, film)
+    const startAt = fitMusicStart(measured.peaks, measured.interval, span.to - span.from, song.duration)
+    edit((draft) => {
+      const target = draft.songs?.find(s => s.id === id)
+      if (target) target.startAt = Math.round(startAt * 100) / 100
+    })
   }
 
-  function clear() {
-    if (localUrl.value) URL.revokeObjectURL(localUrl.value)
-    localUrl.value = null
-    track.value = null
-    patch({ music: { ...project.value.music, kind: 'none', url: '', videoId: null, title: '', duration: 0, startAt: 0 } })
-  }
-
-  /**
-   * Re-fetches the measurements for a track the project already names — a
-   * saved reel opened tomorrow knows its song by id, and the waveform has to
-   * come back from somewhere.
-   */
-  async function rehydrate() {
-    const id = project.value.music.videoId
-    if (!id || track.value?.videoId === id || !canDownload.value) return
-    try {
-      const started = await $fetch<{ ready: boolean, track?: ReelTrack, job: ReelJob | null }>(
-        '/api/reel/music',
-        { method: 'POST', body: { url: id } },
-      )
-      const result = started.ready ? { track: started.track } : await importing.watch(started.job!) as { track?: ReelTrack }
-      if (result.track) track.value = result.track
+  // Measurements for songs a saved project names, and for the footage's sound.
+  watch(() => songs.value.map(s => s.audioId).join(), () => {
+    for (const song of songs.value) {
+      if (peaks.has(song.audioId)) continue
+      $fetch<Peaks>(`/api/reel/peaks/music/${song.audioId}`).then(p => peaks.set(song.audioId, p)).catch(() => {})
     }
-    catch {
-      // The song is still named in the project and still plays from YouTube;
-      // only the waveform is missing, which the panel already handles.
-    }
-  }
+  }, { immediate: true })
 
-  onBeforeUnmount(() => {
-    if (localUrl.value) URL.revokeObjectURL(localUrl.value)
-  })
+  /** `kind/id` of the footage (source/<videoId> or import/<id>), or null when not on this host. */
+  function loadSound(footage: string | null) {
+    soundPeaks.value = null
+    if (!footage) return
+    $fetch<Peaks>(`/api/reel/peaks/${footage}`).then((p) => {
+      soundPeaks.value = p
+    }).catch(() => {})
+  }
 
   return {
-    track,
-    audioUrl,
+    songs,
+    peaks,
+    soundPeaks,
+    url,
     error,
-    importing: importing.running,
-    progress: importing.progress,
+    importing: job.running,
+    progress: job.progress,
     importUrl,
-    attachFile,
+    importFile,
     autoFit,
-    clear,
-    rehydrate,
+    loadSound,
   }
 }

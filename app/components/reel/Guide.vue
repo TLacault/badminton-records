@@ -30,6 +30,22 @@ const SECTIONS: { title: string, rows: [string, string][] }[] = [
     ],
   },
   {
+    title: 'Music & sound',
+    rows: [
+      ['Music tab → link or file', 'Each song goes on its own track under the film, at the playhead'],
+      ['Lane under the shots', "The video's own sound, at its level in the mix (Music tab: Video sound)"],
+      ['Click a song', 'Select it: white frame, trim edges, fade dots, volume line'],
+      ['Drag a selected song', 'Move it in the film; its start snaps to the playhead'],
+      ['Slide + drag a selected song', 'Keep its place, pick another part of the song'],
+      ['Drag its white edges', 'Trim where it comes in / stops'],
+      ['Drag the dots on its top corners', 'Fade in / fade out'],
+      ['Drag its white line up / down', 'Volume (0–150 %)'],
+      ['Alt + ← →', 'Nudge the selected song 1/60 s (Shift: 0.1 s)'],
+      ['Music tab numbers', 'Comes in at / from (song) to the millisecond, with ±1 frame and ±0.1 s buttons'],
+      ['Syncing a beat', 'Zoom in, park the playhead on the hit (its spike in the video sound), drag the song until its beat sits on the line, play, nudge'],
+    ],
+  },
+  {
     title: 'Adding shots',
     rows: [
       ['Click a rally in the list', 'Watch it alone on the stage'],
@@ -48,7 +64,7 @@ const SECTIONS: { title: string, rows: [string, string][] }[] = [
       ['S (or B)', 'Split at the playhead'],
       ['Q / W', 'Trim the shot up to / from the playhead'],
       ['[ ]', 'Slower / faster'],
-      ['Del', 'Delete the selected shot'],
+      ['Del', 'Delete the selected shot or song'],
       ['Ctrl + X / C / V / D', 'Cut / copy / paste / duplicate'],
       ['Ctrl + Z, Ctrl + Shift + Z', 'Undo, redo (a whole drag is one step)'],
       ['Home / End', 'Start / end of the film'],
