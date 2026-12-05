@@ -8,5 +8,5 @@ export default defineEventHandler(async (event) => {
   const { dir, note } = uploadFolder(getRouterParam(event, 'matchId'), getRouterParam(event, 'kind'))
   const data = JSON.parse(await readFile(note, 'utf8').catch(() => '{}'))
   const video = (await readdir(dir).catch(() => [] as string[])).some((f: string) => f.endsWith('.mp4'))
-  return { video, uploadJob: (data.uploadJob as string | undefined) ?? null, videoId: (data.videoId as string | undefined) ?? null }
+  return { video, uploadJob: (data.uploadJob as string | undefined) ?? null, videoId: (data.videoId as string | undefined) ?? null, studio: (data.studio as string | undefined) ?? null }
 })

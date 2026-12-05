@@ -704,7 +704,26 @@ async function checkRendersOnDisk() {
 }
 
 /** The folder's note on the server: the upload in flight, the video id once up. */
-interface UploadNote { uploadJob: string | null, videoId: string | null, video?: boolean }
+interface UploadNote { uploadJob: string | null, videoId: string | null, video?: boolean, studio?: string | null }
+
+// ── Studio (end screen, card): set by the upload job, redone from here ──────
+const studioBusy = ref<Partial<Record<KitKind, boolean>>>({})
+async function redoStudio(kind: KitKind) {
+  studioBusy.value = { ...studioBusy.value, [kind]: true }
+  try {
+    const { job } = await $fetch<{ job: { id: string } }>(`/api/pipeline/${matchId}/${kind}/studio`, { method: 'POST' })
+    while ((await $fetch<{ state: string }>(`/api/reel/job/${job.id}`)).state === 'running') await new Promise(r => setTimeout(r, 2000))
+  }
+  catch (cause) {
+    notes.value = { ...notes.value, [kind]: { ...notes.value[kind]!, studio: errorText(cause) } }
+    return
+  }
+  finally {
+    studioBusy.value = { ...studioBusy.value, [kind]: false }
+  }
+  await readNote(kind)
+}
+const studioSignIn = () => $fetch('/api/studio/sign-in', { method: 'POST' })
 const notes = ref<Partial<Record<KitKind, UploadNote>>>({})
 
 /** Re-reads the channel now: new uploads come in, deleted ones go, and the steps follow. */
@@ -1144,6 +1163,18 @@ const TONE = {
                 </button>
                 <button v-if="step(id).status === 'waiting'" type="button" class="btn btn-sm btn-ghost" title="Look for it on the channel now" aria-label="Check the channel now" @click="wakeAll">
                   <RefreshCw :size="13" aria-hidden="true" />
+                </button>
+              </div>
+              <!-- End screen and card, set in Studio after the upload (match and highlights). -->
+              <div v-if="notes[byId[id].upload!]?.videoId && byId[id].upload !== 'shorts'" class="flex items-center gap-1.5 text-[0.6875rem] text-ink-muted">
+                <span class="min-w-0 flex-1 truncate" :class="notes[byId[id].upload!]?.studio?.startsWith('Studio') ? 'text-accent' : ''" :title="notes[byId[id].upload!]?.studio ?? ''">
+                  {{ studioBusy[byId[id].upload!] ? 'Setting up the end screen in Studio…' : notes[byId[id].upload!]?.studio ?? 'End screen not set up yet' }}
+                </span>
+                <button type="button" class="btn btn-sm btn-ghost !min-h-7 !px-2" :disabled="studioBusy[byId[id].upload!]" title="Set the end screen (and the highlights' card) in Studio now" @click="redoStudio(byId[id].upload!)">
+                  End screen
+                </button>
+                <button v-if="notes[byId[id].upload!]?.studio?.includes('signed out')" type="button" class="btn btn-sm btn-ghost !min-h-7 !px-2" title="Opens Studio in the automation's own Chrome: sign in once, close it, then retry" @click="studioSignIn">
+                  Sign in to Studio
                 </button>
               </div>
               <p v-if="folderError[byId[id].upload!] || kits[byId[id].upload!]!.folderError" class="text-[0.6875rem] text-accent">

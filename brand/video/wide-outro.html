@@ -8,7 +8,7 @@
     {"id":"s2","type":"string","label":"Side 2","default":"THOMAS & ANTHONY"},
     {"id":"sets","type":"string","label":"Set scores (21-17,19-21)","default":"21-17,19-21,21-15"},
     {"id":"winner","type":"string","label":"Winner side (1, 2 or empty)","default":"1"},
-    {"id":"details","type":"string","label":"Result before the end card (1 / 0; 0 = end card only, cut at 5 s)","default":"1"},
+    {"id":"details","type":"string","label":"Result before the end card (1 / 0; 0 = end card only, cut at 10 s)","default":"1"},
     {"id":"detail","type":"string","label":"Event line","default":"TOURNOIS DES VENDANGES 2026 · QUARTS DE FINALE"}
   ]'
 >
@@ -19,8 +19,10 @@
   @font-face { font-family: "Poppins BR"; src: url("assets/fonts/Poppins-BoldItalic.ttf"); font-weight: 700; font-style: italic; }
   html, body { margin: 0; background: #08070a; }
   /*
-   * short-outro.html at 16:9, for a landscape clip: result 0.2 → 5.2 s, then the
-   * channel and a pointer to the full match, held to 10 s (BOOKEND_SECONDS.landscape).
+   * The landscape clip's outro: result 0.2 → 5.2 s, then the same end card as the
+   * match's (outro.html): subscribe and two video frames inside Studio's safe area,
+   * x 75–1860, y 133–877 at 1920×1080. Held to 15 s (10 s without the result,
+   * bookendSeconds), so the end screen gets the match's 9.6 s.
    */
   #root { position: relative; width: 1920px; height: 1080px; overflow: hidden; background: #08070a; --c: #cb2543; color: #fff; }
   .full { position: absolute; inset: 0; }
@@ -38,17 +40,22 @@
   .row .set.won { opacity: 1; color: var(--c); }
   .row.loser .name { opacity: .55; }
 
-  #end { position: absolute; left: 0; right: 0; top: 150px; display: flex; flex-direction: column; align-items: center; }
-  #e-logo { height: 260px; }
-  #e-thanks { margin-top: 30px; text-align: center; font: italic 900 130px/0.9 "Barlow Condensed BR"; text-transform: uppercase; }
+  #end { position: absolute; inset: 0; }
+  #e-logo { position: absolute; left: 50%; top: 40px; height: 130px; }
+  .frame { position: absolute; border: 8px solid var(--c); box-sizing: border-box; }
+  #sub { left: 106px; top: 455px; width: 320px; height: 320px; border-radius: 50%; }
+  #v1 { left: 498px; top: 432px; width: 640px; height: 367px; }
+  #v2 { left: 1182px; top: 432px; width: 640px; height: 367px; }
+  .label { position: absolute; font: italic 700 36px/1 "Poppins BR"; letter-spacing: 3px; }
+  #l-sub { left: 106px; width: 320px; top: 815px; text-align: center; }
+  #l-v1 { left: 506px; top: 386px; }
+  #l-v2 { left: 1190px; top: 386px; }
+  #e-thanks { position: absolute; left: 0; right: 0; top: 200px; text-align: center; font: italic 900 96px/0.9 "Barlow Condensed BR"; text-transform: uppercase; }
   #e-thanks span { color: var(--c); }
-  #e-cta { margin-top: 56px; padding: 20px 46px 18px; background: var(--c); font: italic 700 40px/1 "Poppins BR"; letter-spacing: 2px; clip-path: polygon(24px 0, 100% 0, calc(100% - 24px) 100%, 0 100%); }
-  #e-word { margin-top: 36px; font: italic 900 72px/0.9 "Barlow Condensed BR"; text-transform: uppercase; }
-  #e-word span { color: var(--c); }
 </style>
 </head>
 <body>
-<div id="root" data-composition-id="wide-outro" data-start="0" data-duration="10" data-width="1920" data-height="1080" data-fps="30">
+<div id="root" data-composition-id="wide-outro" data-start="0" data-duration="15" data-width="1920" data-height="1080" data-fps="30">
   <img id="bg" class="full" src="assets/tournois/background.jpg" data-family="background.jpg" alt="">
   <div id="shade" class="full"></div>
 
@@ -64,8 +71,12 @@
   <div id="end">
     <img id="e-logo" src="assets/tournois/logo.png" data-family="logo.png" alt="">
     <div id="e-thanks">Merci <span>d'avoir regardé</span></div>
-    <div id="e-cta">LE MATCH COMPLET SUR YOUTUBE</div>
-    <div id="e-word">Badminton <span>Records</span></div>
+    <div class="frame" id="sub"></div>
+    <div class="frame" id="v1"></div>
+    <div class="frame" id="v2"></div>
+    <div class="label" id="l-sub">S'ABONNER</div>
+    <div class="label" id="l-v1">LE MATCH COMPLET</div>
+    <div class="label" id="l-v2">PLUS DE MATCHS</div>
   </div>
 
   <div id="wipe" class="full" data-layout-allow-overflow data-layout-ignore><div id="in"></div></div>
@@ -94,7 +105,7 @@
     });
   }
 
-  // details=0: no result, the end card comes straight in and the render is cut at 5 s.
+  // details=0: no result, the end card comes straight in and the render is cut at 10 s.
   const details = String(v.details ?? "1") !== "0";
   if (!details) document.getElementById("result").style.display = "none";
   const end = details ? 5.4 : 0.2;
@@ -111,10 +122,12 @@
   tl.to("#result", { opacity: 0, filter: "blur(10px)", y: -40, duration: 0.25, ease: "power3.in" }, 5.0);
 
   // End card: from 5.4 s (0.2 s without the result) to the end.
-  tl.fromTo("#e-logo", { scale: 1.8, opacity: 0, filter: "blur(10px)" }, { scale: 1, opacity: 1, filter: "blur(0px)", duration: 0.3, ease: "expo.out" }, end);
+  tl.fromTo("#e-logo", { xPercent: -50, scale: 1.8, opacity: 0, filter: "blur(10px)" }, { xPercent: -50, scale: 1, opacity: 1, filter: "blur(0px)", duration: 0.3, ease: "expo.out" }, end);
   tl.fromTo("#e-thanks", { opacity: 0, filter: "blur(8px)" }, { opacity: 1, filter: "blur(0px)", duration: 0.2, ease: "power4.out" }, end + 0.1);
-  tl.fromTo("#e-cta", { x: 700, opacity: 0 }, { x: 0, opacity: 1, duration: 0.5, ease: "expo.out" }, end + 0.3);
-  tl.fromTo("#e-word", { opacity: 0, filter: "blur(6px)" }, { opacity: 1, filter: "blur(0px)", duration: 0.2, ease: "power4.out" }, end + 0.6);
+  tl.fromTo("#sub", { scale: 0, rotation: -90 }, { scale: 1, rotation: 0, duration: 0.5, ease: "expo.out" }, end + 0.15);
+  tl.fromTo("#v1", { y: 500, opacity: 0 }, { y: 0, opacity: 1, duration: 0.5, ease: "expo.out" }, end + 0.25);
+  tl.fromTo("#v2", { y: 500, opacity: 0 }, { y: 0, opacity: 1, duration: 0.5, ease: "expo.out" }, end + 0.35);
+  tl.fromTo(["#l-sub", "#l-v1", "#l-v2"], { opacity: 0, filter: "blur(6px)" }, { opacity: 1, filter: "blur(0px)", duration: 0.18, ease: "power4.out", stagger: 0.08 }, end + 0.6);
   window.__timelines["wide-outro"] = tl;
 </script>
 </body>

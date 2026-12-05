@@ -121,7 +121,8 @@ export const DEFAULT_DETAILS: Record<Orientation, BookendDetails> = {
 export function bookendSeconds(orientation: Orientation, details: BookendDetails): { intro: number, outro: number } {
   return {
     intro: details.intro ? (orientation === 'portrait' ? 6.5 : 6) : 3.5,
-    outro: details.outro ? 10 : 5,
+    // Landscape holds the end card 9.6 s like the match's: YouTube's end screen sits on it.
+    outro: orientation === 'landscape' ? (details.outro ? 15 : 10) : (details.outro ? 10 : 5),
   }
 }
 
@@ -220,7 +221,7 @@ export type JobState = 'running' | 'done' | 'error'
 
 export interface ReelJob {
   id: string
-  kind: 'source' | 'music' | 'render' | 'publish' | 'upload'
+  kind: 'source' | 'music' | 'render' | 'publish' | 'upload' | 'studio'
   state: JobState
   progress: number | null
   message: string

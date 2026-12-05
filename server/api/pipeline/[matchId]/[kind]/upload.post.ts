@@ -3,6 +3,7 @@ import { join } from 'node:path'
 import { requireAdmin } from '../../../../utils/auth'
 import { youtubeAuth } from '../../../../utils/channelImport'
 import { probe, startJob } from '../../../../utils/reel'
+import { studioSetup } from '../../../../utils/studio'
 import { uploadFolder } from '../../../../utils/uploadFolder'
 import { setThumbnail, uploadVideo, waitProcessed } from '../../../../utils/youtube'
 
@@ -48,7 +49,11 @@ export default defineEventHandler(async (event) => {
         .catch(() => new Promise(r => setTimeout(r, 30_000)).then(() => setThumbnail(auth.token, videoId, jpeg)))
         .then(() => null, (e: Error) => e.message)
     }
-    return { videoId, thumbnail }
+    // End screen and card, in Studio (no API for them): never fails the upload.
+    report(1, 'Setting up the end screen in Studio')
+    const studio = await studioSetup(auth.token, matchId, kind, videoId).catch((e: Error) => (e.message.startsWith('Studio') ? e.message : `Studio: ${e.message}`))
+    await writeFile(note, JSON.stringify({ ...(await readNote()), studio }))
+    return { videoId, thumbnail, studio }
   })
   await writeFile(note, JSON.stringify({ ...(await readNote()), uploadJob: job.id }))
   return { job }

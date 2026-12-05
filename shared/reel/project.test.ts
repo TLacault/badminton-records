@@ -162,7 +162,7 @@ describe('captions and files', () => {
     expect(project.details.portrait).toEqual({ intro: false, outro: false })
     expect(project.details.landscape).toEqual({ intro: true, outro: false })
     expect(bookendSeconds('portrait', project.details.portrait)).toEqual({ intro: 3.5, outro: 5 })
-    expect(bookendSeconds('landscape', { intro: true, outro: true })).toEqual({ intro: 6, outro: 10 })
+    expect(bookendSeconds('landscape', { intro: true, outro: true })).toEqual({ intro: 6, outro: 15 })
   })
 })
 

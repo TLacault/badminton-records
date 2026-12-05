@@ -295,6 +295,12 @@ export async function waitProcessed(token: string, videoId: string, report: (mes
   return false
 }
 
+/** A video's title as YouTube has it now (Tim may have renamed it in Studio). */
+export async function videoTitle(token: string, videoId: string): Promise<string | null> {
+  const res = await call<{ items: { snippet?: { title?: string } }[] }>('videos', { part: 'snippet', id: videoId }, { token })
+  return res.items[0]?.snippet?.title ?? null
+}
+
 /** Custom thumbnail; YouTube needs a verified channel for it. */
 export async function setThumbnail(token: string, videoId: string, jpeg: Buffer) {
   const res = await fetch(`${UPLOAD}/thumbnails/set?videoId=${videoId}`, {
