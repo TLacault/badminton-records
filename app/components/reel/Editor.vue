@@ -10,6 +10,8 @@ import { boardAt, boardChanges, boardKey, cardText, clipDescription, clipEditMap
 import {
   clipFromRally,
   clipId,
+  emptyProject,
+  makeClip,
   clipsFromHighlights,
   pieceAt,
   sourceTimeAt,
@@ -159,10 +161,49 @@ const breaks = computed<BreakInput[]>(() =>
   })),
 )
 
-/** The video's own length: from the file if we have one, else from YouTube. */
+/** An edit made elsewhere, imported: it replaces the match video as the footage. */
+const imported = computed(() => project.value.imported ?? null)
+
+/** The footage's own length: the import's, else the match file's, else YouTube's. */
 const sourceDuration = computed(() =>
-  source.duration.value || Number(bundle.value?.match?.youtube_duration_seconds ?? 0),
+  imported.value?.duration || source.duration.value || Number(bundle.value?.match?.youtube_duration_seconds ?? 0),
 )
+
+/** What the stage and the filmstrip play. */
+const footageUrl = computed(() => (imported.value ? `/api/reel/media/import/${imported.value.id}` : source.previewUrl.value))
+
+const importJob = useReelJob()
+const importError = ref<string | null>(null)
+const importing = computed(() => (importJob.running.value ? importJob.progress.value ?? 0 : null))
+
+/** Uploads an edit, then makes it the footage: one shot spanning all of it, its sound at full volume. */
+async function importEdit(file: File) {
+  importError.value = null
+  try {
+    const started = await $fetch<{ id: string, job: ReelJob }>('/api/reel/import', { method: 'POST', body: file })
+    const result = await importJob.watch(started.job)
+    const duration = Number(result.duration) || 0
+    edit((draft) => {
+      draft.imported = { id: started.id, name: file.name, duration }
+      draft.clips = [makeClip(0, duration)]
+      draft.output = { ...draft.output, matchAudio: 1 }
+    })
+    selectedId.value = null
+    nextTick(() => stage.value?.seek(0, { keepPlaying: false }))
+  }
+  catch (cause) {
+    importError.value = (cause as { statusMessage?: string })?.statusMessage ?? (cause instanceof Error ? cause.message : String(cause))
+  }
+}
+
+function leaveImport() {
+  edit((draft) => {
+    draft.imported = null
+    draft.clips = []
+    draft.output = { ...draft.output, matchAudio: emptyProject().output.matchAudio }
+  })
+  selectedId.value = null
+}
 
 // ── Branding ────────────────────────────────────────────────────────────────
 
@@ -260,7 +301,7 @@ function resetFilm() {
 
 // After mount: the saved project is restored then, and must not be overwritten first.
 onMounted(() => watch(() => derived.value?.rallyStates.length, () => {
-  if (props.orientation === 'landscape' && !project.value.clips.length && derived.value?.rallyStates.some(s => s.isHighlight)) rebuild({ lead: DEFAULT_LEAD_SECONDS, tail: DEFAULT_TAIL_SECONDS })
+  if (props.orientation === 'landscape' && !imported.value && !project.value.clips.length && derived.value?.rallyStates.some(s => s.isHighlight)) rebuild({ lead: DEFAULT_LEAD_SECONDS, tail: DEFAULT_TAIL_SECONDS })
 }, { immediate: true }))
 
 // ── Shots: the timeline's verbs ─────────────────────────────────────────────
@@ -506,7 +547,8 @@ onMounted(() => music.rehydrate())
 /** The full video's board, read off the tagged match at a source second. */
 const boardAtSecond = computed(() => {
   const d = derived.value
-  return d && d.rallyStates.length ? (seconds: number) => boardAt(d, seconds) : null
+  // An imported edit's seconds are not the match's: no board can be read off them.
+  return d && d.rallyStates.length && !imported.value ? (seconds: number) => boardAt(d, seconds) : null
 })
 
 /**
@@ -515,7 +557,7 @@ const boardAtSecond = computed(() => {
  */
 function withBoards(): { project: ReelProject, boards: BoardState[] } {
   const d = derived.value
-  if (!d || !showsScoreboard(project.value)) return { project: project.value, boards: [] }
+  if (!d || !showsScoreboard(project.value) || imported.value) return { project: project.value, boards: [] }
   const boards: BoardState[] = []
   const index = new Map<string, number>()
   const clips = project.value.clips.map(clip => ({
@@ -557,7 +599,7 @@ onMounted(() => {
 async function render(height?: ReelProject['output']['height']) {
   renderError.value = null
   try {
-    await source.upload()
+    if (!imported.value) await source.upload()
     const body = withBoards()
     if (height) body.project = { ...body.project, output: { ...body.project.output, height } }
     const started = await $fetch<{ ready: boolean, name: string, job: ReelJob | null }>(
@@ -735,7 +777,7 @@ useSeoMeta({
             ref="stage"
             :pieces="stagePieces"
             :project="project"
-            :source-url="source.previewUrl.value"
+            :source-url="footageUrl"
             :video-id="project.videoId"
             :music-url="music.audioUrl.value"
             :intro-url="media('brand', drawn?.intro)"
@@ -819,7 +861,7 @@ useSeoMeta({
             :pieces="pieces"
             :position="playhead"
             :selected-id="selectedId"
-            :source-url="source.previewUrl.value"
+            :source-url="footageUrl"
             :source-duration="sourceDuration"
             :previewing="Boolean(preview)"
             :slide="slideMode"
@@ -886,6 +928,11 @@ useSeoMeta({
                 :derived="derived"
                 :breaks="breaks"
                 :preview-idx="preview?.idx ?? null"
+                :imported="imported"
+                :importing="importing"
+                :import-error="importError"
+                @import="importEdit"
+                @leave-import="leaveImport"
                 @patch="change => selectedId && updateClip(selectedId, change)"
                 @rebuild="rebuild"
                 @preview="previewRally"
@@ -969,7 +1016,7 @@ useSeoMeta({
               :output="project.output"
               @output="change => patch({ output: { ...project.output, ...change } })"
               :caps="caps"
-              :mode="source.mode.value"
+              :mode="imported ? 'cached' : source.mode.value"
               :source-duration="sourceDuration"
               :downloading="source.downloading.value"
               :download-progress="source.progress.value"

@@ -2,7 +2,7 @@
 import type { SelectOption } from '~/components/ui/Select.vue'
 import type { BreakInput, DerivedMatch, RallyState } from '~~/shared/badminton'
 import type { GradeId, ReelClip as Clip } from '~~/shared/reel'
-import { ArrowDownWideNarrow, Check, Eye, Plus, Star, Wand2 } from '@lucide/vue'
+import { ArrowDownWideNarrow, Check, Eye, FileVideo, Plus, Star, Undo2, Upload, Wand2 } from '@lucide/vue'
 import { highlightSpans } from '~~/shared/badminton'
 import { DEFAULT_LEAD_SECONDS, DEFAULT_TAIL_SECONDS, GRADES } from '~~/shared/reel'
 
@@ -21,6 +21,11 @@ const props = defineProps<{
   breaks: BreakInput[]
   /** The rally playing on the stage as a preview, if any. */
   previewIdx: number | null
+  /** An edit made elsewhere, imported: the shots are cut from it, the rallies step aside. */
+  imported: { name: string, duration: number } | null
+  /** 0–1 while an import is being prepared, else null. */
+  importing: number | null
+  importError: string | null
 }>()
 
 const emit = defineEmits<{
@@ -29,7 +34,16 @@ const emit = defineEmits<{
   preview: [idx: number]
   addRally: [idx: number]
   sort: []
+  import: [file: File]
+  leaveImport: []
 }>()
+
+function picked(event: Event) {
+  const input = event.target as HTMLInputElement
+  const file = input.files?.[0]
+  input.value = ''
+  if (file) emit('import', file)
+}
 
 const { t } = useI18n()
 
@@ -104,6 +118,36 @@ function clock(seconds: number, tenths = false) {
       </div>
     </div>
 
+    <!-- An edit made elsewhere (Instagram Edits…): brand it here instead of cutting the match. -->
+    <div v-if="imported" class="rounded-xl border border-line bg-panel p-3">
+      <p class="flex items-center gap-2">
+        <FileVideo :size="15" class="shrink-0 text-accent" aria-hidden="true" />
+        <span class="label">Imported edit</span>
+        <span class="ml-auto font-mono text-[0.6875rem] tabular-nums text-ink-subtle">{{ clock(imported.duration, true) }}</span>
+      </p>
+      <p class="mt-1.5 truncate text-sm text-ink">{{ imported.name }}</p>
+      <p class="mt-1.5 text-[0.6875rem] leading-relaxed text-ink-subtle">
+        The shots are cut from this video (trim, split, speed on the timeline); intro, frame and outro go around it.
+        Its picture is centred in the frame's window, its own sound plays at full volume (Music tab to change).
+      </p>
+      <div class="mt-3 flex gap-2">
+        <label class="btn btn-sm btn-ghost cursor-pointer">
+          <Upload :size="14" aria-hidden="true" /> Replace…
+          <input type="file" accept="video/*" class="sr-only" @change="picked">
+        </label>
+        <button type="button" class="btn btn-sm btn-ghost" @click="emit('leaveImport')">
+          <Undo2 :size="14" aria-hidden="true" /> Back to the match's rallies
+        </button>
+      </div>
+    </div>
+    <label v-else class="btn btn-sm btn-ghost w-full cursor-pointer" :class="importing !== null ? 'pointer-events-none opacity-60' : ''">
+      <Upload :size="14" aria-hidden="true" />
+      {{ importing !== null ? `Preparing the edit · ${Math.round(importing * 100)}%` : 'Import an edit made elsewhere (Instagram Edits…)' }}
+      <input type="file" accept="video/*" class="sr-only" :disabled="importing !== null" @change="picked">
+    </label>
+    <p v-if="importError" class="-mt-2 text-xs text-red-400">{{ importError }}</p>
+
+    <template v-if="!imported">
     <!-- The camera roll: every rally of the match. -->
     <div>
       <div class="flex items-center gap-2">
@@ -200,5 +244,6 @@ function clock(seconds: number, tenths = false) {
         {{ $t('reel.rebuildHint') }}
       </p>
     </details>
+    </template>
   </div>
 </template>

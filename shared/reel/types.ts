@@ -140,6 +140,12 @@ export interface ReelProject {
   thumbnail: { lines: [string | null, string | null], show: [boolean, boolean] }
   /** The upload description; null = generated. The upload title is `name`. */
   description: string | null
+  /**
+   * A video edited elsewhere (Instagram Edits…) and imported: the shots are cut
+   * from it instead of the match video, and the film is branded around it.
+   * Null / missing = the match. `id` names `.reel-cache/import/<id>.mp4`.
+   */
+  imported?: { id: string, name: string, duration: number } | null
   /** Picture correction on every shot, over its look (missing in older projects: read through readAdjust). */
   adjust?: Adjust
 }

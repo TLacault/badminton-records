@@ -2,7 +2,7 @@ import { createReadStream } from 'node:fs'
 import { stat } from 'node:fs/promises'
 import { join } from 'node:path'
 import { HF_CACHE } from '../../../../utils/publish'
-import { MUSIC_DIR, OUT_DIR, PROXY_DIR, SOURCE_DIR } from '../../../../utils/reel'
+import { IMPORT_DIR, MUSIC_DIR, OUT_DIR, PROXY_DIR, SOURCE_DIR } from '../../../../utils/reel'
 
 /**
  * Serves a cached file back to the editor.
@@ -16,6 +16,7 @@ import { MUSIC_DIR, OUT_DIR, PROXY_DIR, SOURCE_DIR } from '../../../../utils/ree
 const DIRS: Record<string, { dir: string, ext: string, type: string }> = {
   source: { dir: SOURCE_DIR, ext: '.mp4', type: 'video/mp4' },
   proxy: { dir: PROXY_DIR, ext: '.mp4', type: 'video/mp4' },
+  import: { dir: IMPORT_DIR, ext: '.mp4', type: 'video/mp4' },
   music: { dir: MUSIC_DIR, ext: '.m4a', type: 'audio/mp4' },
   out: { dir: OUT_DIR, ext: '.mp4', type: 'video/mp4' },
   // A clip's drawn branding (intros, outros, the portrait frame loop).

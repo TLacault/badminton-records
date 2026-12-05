@@ -2,12 +2,13 @@ import type { BoardState } from '~~/shared/publish'
 import type { ReelBrand, ReelProject } from '~~/shared/reel'
 import { rename, rm, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
-import { activeClips, emptyProject, GRADES, ORIENTATIONS, readAdjust, showsScoreboard, SPEEDS, TRANSITIONS } from '~~/shared/reel'
+import { activeClips, emptyProject, GRADES, ORIENTATIONS, readAdjust, showsScoreboard, TRANSITIONS } from '~~/shared/reel'
 import { hasHyperframes, reelBrand, sanitiseBrand, scoreboardStills } from '../../utils/publish'
 import { stillsList } from '../../utils/publishFfmpeg'
 import {
   capabilities,
   exists,
+  importPath,
   musicPath,
   OUT_DIR,
   parseVideoId,
@@ -41,7 +42,7 @@ function sanitise(raw: Partial<ReelProject>): ReelProject {
     from: clamp(clip.from, 0, 86_400, 0),
     to: clamp(clip.to, 0, 86_400, 0),
     enabled: clip.enabled !== false,
-    speed: SPEEDS.includes(Number(clip.speed)) ? Number(clip.speed) : 1,
+    speed: Math.round(clamp(clip.speed, 0.25, 4, 1) * 100) / 100,
     zoom: clamp(clip.zoom, 1, 3, 1),
     grade: GRADES.includes(clip.grade!) ? clip.grade! : 'none',
     // Newlines and the filtergraph's own separators never belong in a caption,
@@ -90,6 +91,9 @@ function sanitise(raw: Partial<ReelProject>): ReelProject {
       matchAudio: clamp(raw.output?.matchAudio, 0, 2, 0.35),
     },
     adjust: readAdjust(raw.adjust),
+    imported: raw.imported && /^[a-f0-9]{16}$/.test(String(raw.imported.id))
+      ? { id: String(raw.imported.id), name: String(raw.imported.name ?? '').slice(0, 120), duration: clamp(raw.imported.duration, 0, 86_400, 0) }
+      : null,
   }
 }
 
@@ -103,17 +107,18 @@ export default defineEventHandler(async (event) => {
     throw createError({ statusCode: 501, statusMessage: 'This host has no ffmpeg, so it cannot render' })
   }
 
+  // An imported edit is the footage; otherwise the match video is.
   const videoId = parseVideoId(project.videoId ?? '')
-  if (!videoId) throw createError({ statusCode: 400, statusMessage: 'The project has no match video' })
+  if (!videoId && !project.imported) throw createError({ statusCode: 400, statusMessage: 'The project has no match video' })
   if (!activeClips(project).length) {
     throw createError({ statusCode: 400, statusMessage: 'The reel has no clips' })
   }
 
-  const sourceFile = sourcePath(videoId)
+  const sourceFile = project.imported ? importPath(project.imported.id) : sourcePath(videoId!)
   if (!await exists(sourceFile)) {
     throw createError({
       statusCode: 409,
-      statusMessage: 'The match video is not downloaded yet',
+      statusMessage: project.imported ? 'The imported edit is gone from this machine: import it again' : 'The match video is not downloaded yet',
     })
   }
 

@@ -28,9 +28,11 @@ export const MUSIC_DIR = join(CACHE_DIR, 'music')
 export const OUT_DIR = join(CACHE_DIR, 'out')
 /** Light copies of the sources, for the editor's preview only (renders read the source). */
 export const PROXY_DIR = join(CACHE_DIR, 'proxy')
+/** Edits made elsewhere (Instagram Edits, CapCut…) imported to be branded here. */
+export const IMPORT_DIR = join(CACHE_DIR, 'import')
 
 export async function ensureDirs() {
-  await Promise.all([SOURCE_DIR, MUSIC_DIR, OUT_DIR, PROXY_DIR].map(dir => mkdir(dir, { recursive: true })))
+  await Promise.all([SOURCE_DIR, MUSIC_DIR, OUT_DIR, PROXY_DIR, IMPORT_DIR].map(dir => mkdir(dir, { recursive: true })))
 }
 
 /** Re-exported so a handler validating an id imports it from one place. */
@@ -385,6 +387,10 @@ export function sourcePath(videoId: string): string {
 
 export function musicPath(videoId: string): string {
   return join(MUSIC_DIR, `${videoId}.m4a`)
+}
+
+export function importPath(id: string): string {
+  return join(IMPORT_DIR, `${id}.mp4`)
 }
 
 export function proxyPath(videoId: string): string {
