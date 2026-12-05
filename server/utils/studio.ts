@@ -1,6 +1,6 @@
 import type { ChildProcess } from 'node:child_process'
 import { spawn } from 'node:child_process'
-import { readFile, rm } from 'node:fs/promises'
+import { readFile, rm, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { CACHE_DIR } from './reel'
 import { UPLOAD_DIR } from './uploadFolder'
@@ -8,7 +8,7 @@ import { videoTitle } from './youtube'
 
 /**
  * YouTube Studio by hand, for what the Data API cannot do: end screens and
- * cards. Chrome runs on a profile of its own (.reel-cache/studio-profile) that
+ * cards. Chrome runs (in a window of its own) on a profile of its own (.reel-cache/studio-profile) that
  * Tim signs into once (`openStudioSignIn`); after that each video is set up by
  * driving Studio's editors over the DevTools protocol, as a person would:
  * clicks, typing, drags. No cookie or token is ever read here.
@@ -19,6 +19,7 @@ import { videoTitle } from './youtube'
  */
 
 export const STUDIO_PROFILE = join(CACHE_DIR, 'studio-profile')
+// Any Chromium works (CHROME_BIN=/usr/bin/brave); the profile is signed in with the browser it was made in.
 const CHROME = process.env.CHROME_BIN || '/usr/bin/google-chrome-stable'
 /** The end card's frames on the 1920×1080 picture (brand/video/outro.html, wide-outro.html): left, top, width. */
 const SLOTS = { v1: [506, 440, 624], v2: [1190, 440, 624], sub: [114, 463, 304] } as const
@@ -68,7 +69,11 @@ class Page {
       if (await this.run(`return !!(${test})`).catch(() => false)) return
       await wait(300)
     }
-    throw new Error(`Studio: timed out waiting for ${what}`)
+    // What the page showed, for the next look: .reel-cache/studio-last.png.
+    const shot = await this.send('Page.captureScreenshot', { format: 'png' }).catch(() => null)
+    if (shot?.data) await writeFile(join(CACHE_DIR, 'studio-last.png'), Buffer.from(shot.data, 'base64')).catch(() => {})
+    const where = await this.run<string>('return location.href + " · " + document.title').catch(() => '')
+    throw new Error(`Studio: timed out waiting for ${what} (${where}; screenshot in .reel-cache/studio-last.png)`)
   }
 
   async goto(url: string) {
@@ -120,7 +125,11 @@ class Page {
   }
 }
 
-/** Chrome on the automation profile, headless unless STUDIO_SHOW=1. */
+/**
+ * Chrome on the automation profile, in a real window: Studio turns headless
+ * Chrome away (unsupported browser). Its window class is badrec-studio, for a
+ * compositor rule that keeps it out of the way.
+ */
 async function openPage(): Promise<Page> {
   await rm(join(STUDIO_PROFILE, 'DevToolsActivePort'), { force: true })
   const chrome = spawn(CHROME, [
@@ -130,7 +139,7 @@ async function openPage(): Promise<Page> {
     '--no-default-browser-check',
     '--window-size=1600,900',
     '--lang=fr-FR',
-    ...(process.env.STUDIO_SHOW === '1' ? [] : ['--headless=new']),
+    '--class=badrec-studio',
     'about:blank',
   ], { stdio: 'ignore' })
   let port = ''
@@ -305,14 +314,15 @@ function locked<T>(task: () => Promise<T>): Promise<T> {
  * screen with the edited match first, and a card to it. Shorts have neither.
  * Returns a line for the pipeline.
  */
-export function studioSetup(token: string, matchId: string, kind: 'match' | 'highlights' | 'shorts', videoId: string): Promise<string> {
+export function studioSetup(token: string, matchId: string, kind: 'match' | 'highlights' | 'shorts', videoId: string, matchVideoId?: string): Promise<string> {
   return locked(async () => {
     if (kind === 'shorts') return 'Shorts have no end screen'
     if (kind === 'match') return `End screen ${await setEndScreen(videoId, null) === 'set' ? 'set' : 'already there'}`
     const note = JSON.parse(await readFile(join(UPLOAD_DIR, matchId, 'match.json'), 'utf8').catch(() => '{}'))
-    const title = note.videoId ? await videoTitle(token, String(note.videoId)) : null
+    const full = note.videoId ? String(note.videoId) : matchVideoId
+    const title = full ? await videoTitle(token, full) : null
     const screen = await setEndScreen(videoId, title)
-    if (!title) return `End screen ${screen === 'set' ? 'set' : 'already there'}; no card: the edited match was not uploaded from here`
+    if (!title) return `End screen ${screen === 'set' ? 'set' : 'already there'}; no card: the edited match is not on the channel yet`
     const card = await setVideoCard(videoId, title)
     return `End screen ${screen === 'set' ? 'set' : 'already there'}, card to the full match ${card === 'set' ? 'added' : 'already there'}`
   })

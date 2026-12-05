@@ -711,7 +711,9 @@ const studioBusy = ref<Partial<Record<KitKind, boolean>>>({})
 async function redoStudio(kind: KitKind) {
   studioBusy.value = { ...studioBusy.value, [kind]: true }
   try {
-    const { job } = await $fetch<{ job: { id: string } }>(`/api/pipeline/${matchId}/${kind}/studio`, { method: 'POST' })
+    // The linked videos' ids: a video put up by hand has no upload note.
+    const body = { videoId: linkedOf(kind)?.youtube_video_id, matchVideoId: linkedOf('match')?.youtube_video_id }
+    const { job } = await $fetch<{ job: { id: string } }>(`/api/pipeline/${matchId}/${kind}/studio`, { method: 'POST', body })
     while ((await $fetch<{ state: string }>(`/api/reel/job/${job.id}`)).state === 'running') await new Promise(r => setTimeout(r, 2000))
   }
   catch (cause) {
@@ -724,6 +726,7 @@ async function redoStudio(kind: KitKind) {
   await readNote(kind)
 }
 const studioSignIn = () => $fetch('/api/studio/sign-in', { method: 'POST' })
+onMounted(() => Promise.all((['match', 'highlights'] as const).map(readNote)))
 const notes = ref<Partial<Record<KitKind, UploadNote>>>({})
 
 /** Re-reads the channel now: new uploads come in, deleted ones go, and the steps follow. */
@@ -1165,8 +1168,13 @@ const TONE = {
                   <RefreshCw :size="13" aria-hidden="true" />
                 </button>
               </div>
+              <p v-if="folderError[byId[id].upload!] || kits[byId[id].upload!]!.folderError" class="text-[0.6875rem] text-accent">
+                {{ folderError[byId[id].upload!] || kits[byId[id].upload!]!.folderError }}
+              </p>
+            </div>
+            </template>
               <!-- End screen and card, set in Studio after the upload (match and highlights). -->
-              <div v-if="notes[byId[id].upload!]?.videoId && byId[id].upload !== 'shorts'" class="flex items-center gap-1.5 text-[0.6875rem] text-ink-muted">
+              <div v-if="byId[id].upload && byId[id].upload !== 'shorts' && linkedOf(byId[id].upload!)" class="mt-2 flex items-center gap-1.5 text-[0.6875rem] text-ink-muted">
                 <span class="min-w-0 flex-1 truncate" :class="notes[byId[id].upload!]?.studio?.startsWith('Studio') ? 'text-accent' : ''" :title="notes[byId[id].upload!]?.studio ?? ''">
                   {{ studioBusy[byId[id].upload!] ? 'Setting up the end screen in Studio…' : notes[byId[id].upload!]?.studio ?? 'End screen not set up yet' }}
                 </span>
@@ -1177,11 +1185,6 @@ const TONE = {
                   Sign in to Studio
                 </button>
               </div>
-              <p v-if="folderError[byId[id].upload!] || kits[byId[id].upload!]!.folderError" class="text-[0.6875rem] text-accent">
-                {{ folderError[byId[id].upload!] || kits[byId[id].upload!]!.folderError }}
-              </p>
-            </div>
-            </template>
           </li>
         </ol>
 
