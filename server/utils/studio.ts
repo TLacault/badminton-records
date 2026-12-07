@@ -21,8 +21,13 @@ import { videoTitle } from './youtube'
 export const STUDIO_PROFILE = join(CACHE_DIR, 'studio-profile')
 // Any Chromium works (CHROME_BIN=/usr/bin/brave); the profile is signed in with the browser it was made in.
 const CHROME = process.env.CHROME_BIN || '/usr/bin/google-chrome-stable'
-/** The end card's frames on the 1920×1080 picture (brand/video/outro.html, wide-outro.html): left, top, width. */
-const SLOTS = { v1: [506, 440, 624], v2: [1190, 440, 624], sub: [114, 463, 304] } as const
+/**
+ * Where YouTube's elements go on the 1920×1080 picture: left, top, width, height,
+ * as the player draws them (a video tile is 624×351, the subscribe circle 296).
+ * The end card draws its frames around exactly these (brand/video/outro.html,
+ * wide-outro.html: END_SLOTS), so the two must change together.
+ */
+export const SLOTS = { v1: [507, 441, 624, 351], v2: [1190, 441, 624, 351], sub: [126, 466, 296, 296] } as const
 /** Elements come in once the end card has (it lands 9.6 s before the end, plus its animation). */
 const END_SCREEN_SECONDS = 9
 
@@ -105,9 +110,13 @@ class Page {
     }
   }
 
+  /** Through a detour: Studio ignores a drag shorter than a few pixels, and a correction often is. */
   async drag(x0: number, y0: number, x1: number, y1: number) {
     await this.mouse('mouseMoved', x0, y0)
     await this.mouse('mousePressed', x0, y0)
+    for (let i = 1; i <= 6; i++) await this.mouse('mouseMoved', x0 + 5 * i, y0 + 5 * i)
+    x0 += 30
+    y0 += 30
     for (let i = 1; i <= 12; i++) await this.mouse('mouseMoved', x0 + ((x1 - x0) * i) / 12, y0 + ((y1 - y0) * i) / 12)
     await this.mouse('mouseReleased', x1, y1)
     await wait(400)
@@ -224,6 +233,30 @@ async function pickVideo(page: Page, title: string) {
   await wait(1200)
 }
 
+/**
+ * Drags overlay element `index` (-1: the last) until its centre is within 2
+ * pixels of the slot's. Studio's preview is 480 px wide (fixed, whatever the
+ * window), so an element moves on a 4-pixel grid of the picture; it also lands
+ * a drag a little off and snaps to other elements' edges, which the slots line
+ * up with. Each try aims past the last miss. Returns whether it moved anything.
+ */
+async function place(page: Page, index: number, [left, top, width, height]: readonly number[]): Promise<boolean> {
+  const target = [left! + width! / 2, top! + height! / 2] as const
+  let aim = [...target]
+  for (let attempt = 0; attempt < 5; attempt++) {
+    const b = await page.run<{ cx: number, cy: number, ox: number, oy: number, k: number }>(`
+      const o = document.querySelector('#video-overlay').getBoundingClientRect()
+      const e = [...document.querySelectorAll('#video-overlay .ytp-ce-element')].at(${index}).getBoundingClientRect()
+      return { cx: e.x + e.width / 2, cy: e.y + e.height / 2, ox: o.x, oy: o.y, k: o.width / 1920 }`)
+    const at = [(b.cx - b.ox) / b.k, (b.cy - b.oy) / b.k]
+    const miss = [at[0]! - target[0], at[1]! - target[1]]
+    if (Math.abs(miss[0]!) <= 2.2 && Math.abs(miss[1]!) <= 2.2) return attempt > 0
+    if (attempt) aim = [aim[0]! - miss[0]!, aim[1]! - miss[1]!]
+    await page.drag(b.cx, b.cy, b.ox + aim[0]! * b.k, b.oy + aim[1]! * b.k)
+  }
+  return true
+}
+
 /** Saves the open editor and waits for it to close. */
 async function save(page: Page) {
   await page.run(`[...document.querySelectorAll('ytcp-button#save-button')].find(b => b.offsetParent)?.click()`)
@@ -247,11 +280,25 @@ export function framestampMinus(stamp: string, seconds: number): string {
  * `featured` (a video of the channel, by title) or the latest upload, and the
  * one YouTube picks for the viewer. Left alone if the video already has one.
  */
-export async function setEndScreen(videoId: string, featured: string | null): Promise<'set' | 'already'> {
+export async function setEndScreen(videoId: string, featured: string | null): Promise<'set' | 'placed' | 'already'> {
   const page = await openPage()
   try {
     await openEditor(page, videoId, '#endscreen-editor-link', '#add-element-menu-button')
-    if (await page.run<boolean>(`return !!document.querySelector('#video-overlay .ytp-ce-element')`)) {
+    // Already set up: only put its elements back on the frames if they are off them.
+    const kinds = await page.run<string[]>(`return [...document.querySelectorAll('#video-overlay .ytp-ce-element')].map(e => e.classList.contains('ytp-ce-video') ? 'video' : 'other')`)
+    if (kinds.length) {
+      const videos = kinds.map((k, i) => (k === 'video' ? i : -1)).filter(i => i >= 0)
+      const sub = kinds.findIndex(k => k !== 'video')
+      let moved = false
+      if (videos.length === 2 && sub >= 0) {
+        const xs = await page.run<number[]>(`return [...document.querySelectorAll('#video-overlay .ytp-ce-element')].map(e => e.getBoundingClientRect().x)`)
+        videos.sort((i, j) => xs[i]! - xs[j]!)
+        for (const [i, slot] of [[videos[0]!, SLOTS.v1], [videos[1]!, SLOTS.v2], [sub, SLOTS.sub]] as const) moved = await place(page, i, slot) || moved
+      }
+      if (moved) {
+        await save(page)
+        return 'placed'
+      }
       await page.run(`document.querySelector('ytcp-button#discard-button')?.click()`)
       return 'already'
     }
@@ -282,20 +329,8 @@ export async function setEndScreen(videoId: string, featured: string | null): Pr
       await page.key('Tab')
       await wait(500)
 
-      // Where: dragged onto its frame (the newest element is the last in the overlay).
-      const [left, top, width] = SLOTS[slot]
-      for (let attempt = 0; attempt < 2; attempt++) {
-        const box = await page.run<{ x: number, y: number, w: number, h: number, ox: number, oy: number, k: number }>(`
-          const o = document.querySelector('#video-overlay').getBoundingClientRect()
-          const e = [...document.querySelectorAll('#video-overlay .ytp-ce-element')].at(-1).getBoundingClientRect()
-          return { x: e.x, y: e.y, w: e.width, h: e.height, ox: o.x, oy: o.y, k: o.width / 1920 }`)
-        const cx = box.ox + (left + width / 2) * box.k
-        const cy = box.oy + (top + (slot === 'sub' ? width : 351) / 2) * box.k
-        const dx = cx - (box.x + box.w / 2)
-        const dy = cy - (box.y + box.h / 2)
-        if (Math.abs(dx) < 6 && Math.abs(dy) < 6) break
-        await page.drag(box.x + box.w / 2, box.y + box.h / 2, cx, cy)
-      }
+      // Where: on its frame (the newest element is the last in the overlay).
+      await place(page, -1, SLOTS[slot])
     }
     await save(page)
     return 'set'
@@ -361,13 +396,14 @@ function locked<T>(task: () => Promise<T>): Promise<T> {
 export function studioSetup(token: string, matchId: string, kind: 'match' | 'highlights' | 'shorts', videoId: string, matchVideoId?: string): Promise<string> {
   return locked(async () => {
     if (kind === 'shorts') return 'Shorts have no end screen'
-    if (kind === 'match') return `End screen ${await setEndScreen(videoId, null) === 'set' ? 'set' : 'already there'}`
+    const said = { set: 'set', placed: 'put back on its frames', already: 'already there' }
+    if (kind === 'match') return `End screen ${said[await setEndScreen(videoId, null)]}`
     const note = JSON.parse(await readFile(join(UPLOAD_DIR, matchId, 'match.json'), 'utf8').catch(() => '{}'))
     const full = note.videoId ? String(note.videoId) : matchVideoId
     const title = full ? await videoTitle(token, full) : null
     const screen = await setEndScreen(videoId, title)
-    if (!title) return `End screen ${screen === 'set' ? 'set' : 'already there'}; no card: the edited match is not on the channel yet`
+    if (!title) return `End screen ${said[screen]}; no card: the edited match is not on the channel yet`
     const card = await setVideoCard(videoId, title)
-    return `End screen ${screen === 'set' ? 'set' : 'already there'}, card to the full match ${card === 'set' ? 'added' : 'already there'}`
+    return `End screen ${said[screen]}, card to the full match ${card === 'set' ? 'added' : 'already there'}`
   })
 }
