@@ -1,6 +1,6 @@
 import type { ChildProcess } from 'node:child_process'
 import { spawn } from 'node:child_process'
-import { readFile, rm, writeFile } from 'node:fs/promises'
+import { readFile, readlink, rm, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { CACHE_DIR } from './reel'
 import { UPLOAD_DIR } from './uploadFolder'
@@ -47,12 +47,23 @@ class Page {
       if (msg.error) waiter.reject(new Error(msg.error.message))
       else waiter.resolve(msg.result)
     })
+    // Chrome gone (closed by hand, crashed): every waiting command fails instead of hanging the queue.
+    ws.addEventListener('close', () => {
+      for (const waiter of this.pending.values()) waiter.reject(new Error('Studio: Chrome closed'))
+      this.pending.clear()
+    })
   }
 
   send(method: string, params: Record<string, unknown> = {}): Promise<any> {
     const id = ++this.id
+    if (this.ws.readyState !== WebSocket.OPEN) return Promise.reject(new Error('Studio: Chrome closed'))
     this.ws.send(JSON.stringify({ id, method, params }))
-    return new Promise((resolve, reject) => this.pending.set(id, { resolve, reject }))
+    return new Promise((resolve, reject) => {
+      this.pending.set(id, { resolve, reject })
+      setTimeout(() => {
+        if (this.pending.delete(id)) reject(new Error(`Studio: Chrome did not answer ${method}`))
+      }, 90_000)
+    })
   }
 
   /** Runs `body` (a function body, may await) in the page; returns its value. */
@@ -119,9 +130,11 @@ class Page {
     return at
   }
 
-  close() {
+  /** Chrome asked to quit, then killed: a plain SIGTERM waits on Studio's "leave the page?" and leaves it open. */
+  async close() {
+    await Promise.race([this.send('Browser.close').catch(() => {}), wait(3000)])
     this.ws.close()
-    this.chrome.kill()
+    this.chrome.kill('SIGKILL')
   }
 }
 
@@ -131,6 +144,12 @@ class Page {
  * compositor rule that keeps it out of the way.
  */
 async function openPage(): Promise<Page> {
+  // An automation Chrome left from an earlier run holds the profile: a new one would only open a window in it.
+  const holder = Number((await readlink(join(STUDIO_PROFILE, 'SingletonLock')).catch(() => '')).split('-').pop())
+  if (holder && (await readFile(`/proc/${holder}/cmdline`, 'utf8').catch(() => '')).includes('badrec-studio')) {
+    process.kill(holder, 'SIGKILL')
+    await wait(1000)
+  }
   await rm(join(STUDIO_PROFILE, 'DevToolsActivePort'), { force: true })
   const chrome = spawn(CHROME, [
     `--user-data-dir=${STUDIO_PROFILE}`,
@@ -163,15 +182,33 @@ async function openPage(): Promise<Page> {
   return page
 }
 
-async function openEditor(page: Page, videoId: string, link: '#endscreen-editor-link' | '#info-cards-editor-link', ready: string) {
-  await page.goto(`https://studio.youtube.com/video/${videoId}/edit`)
-  if (await page.run<boolean>('return location.hostname !== "studio.youtube.com"')) {
-    throw new Error('Studio: signed out. Use "Sign in to Studio" once, close that window, then retry')
+/**
+ * Opens an editor from the video's page. Studio shows the link while the
+ * upload is still processing (HD, 4K) but opens nothing on a click until it is
+ * done, which is often well after the upload: so the page is reloaded and the
+ * link clicked again, for up to `patienceMs`.
+ */
+async function openEditor(page: Page, videoId: string, link: '#endscreen-editor-link' | '#info-cards-editor-link', ready: string, patienceMs = 30 * 60_000) {
+  const until = Date.now() + patienceMs
+  for (;;) {
+    await page.goto(`https://studio.youtube.com/video/${videoId}/edit`)
+    if (await page.run<boolean>('return location.hostname !== "studio.youtube.com"')) {
+      throw new Error('Studio: signed out. Use "Sign in to Studio" once, close that window, then retry')
+    }
+    await page.until(`document.querySelector('${link}')`, 'the video page', 60_000)
+    await wait(1500)
+    const [x, y] = await page.centre(link)
+    await page.click(x, y)
+    const last = Date.now() > until
+    try {
+      await page.until(`document.querySelector('${ready}')?.offsetParent`, last ? 'the editor (is the upload still processing in Studio?)' : 'the editor', 20_000)
+      break
+    }
+    catch (e) {
+      if (last) throw e
+      await wait(30_000)
+    }
   }
-  await page.until(`document.querySelector('${link}')`, 'the video page (is the upload still processing?)', 60_000)
-  const [x, y] = await page.centre(link)
-  await page.click(x, y)
-  await page.until(`document.querySelector('${ready}')?.offsetParent`, 'the editor')
   await wait(1500)
 }
 
@@ -182,8 +219,8 @@ async function pickVideo(page: Page, title: string) {
   await page.click(x, y)
   await page.type(title)
   const card = `[...document.querySelectorAll('ytcp-video-pick-dialog ytcp-entity-card')].find(c => c.innerText.trim().split('\\n')[0] === ${JSON.stringify(title)})`
-  await page.until(card, `"${title}" in the picker`, 20_000)
-  await page.run(`${card}.click()`)
+  // Found and clicked in one go: the list re-renders while the search settles.
+  await page.until(`(c => c && (c.click(), true))(${card})`, `"${title}" in the picker`, 20_000)
   await wait(1200)
 }
 
@@ -264,7 +301,7 @@ export async function setEndScreen(videoId: string, featured: string | null): Pr
     return 'set'
   }
   finally {
-    page.close()
+    await page.close()
   }
 }
 
@@ -272,16 +309,23 @@ export async function setEndScreen(videoId: string, featured: string | null): Pr
 export async function setVideoCard(videoId: string, title: string, teaser = 'Le match complet'): Promise<'set' | 'already'> {
   const page = await openPage()
   try {
-    await openEditor(page, videoId, '#info-cards-editor-link', '#add-card-button')
+    // A video with no card yet opens on a list of card types instead of the add button.
+    await openEditor(page, videoId, '#info-cards-editor-link', '#add-card-button, ytve-info-cards-editor-default-options')
     const has = `[...document.querySelectorAll('ytve-options-panel-entity-item#video-pick-button')].some(e => e.innerText.includes(${JSON.stringify(title)}))`
     if (await page.run<boolean>(`return ${has}`)) {
       await page.run(`document.querySelector('ytcp-button#discard-button')?.click()`)
       return 'already'
     }
     const before = await page.run<number>(`return document.querySelectorAll('ytve-options-panel-entity-item#video-pick-button').length`)
-    await page.run(`document.querySelector('ytcp-button#add-card-button').click()`)
-    await page.until(`document.querySelector('tp-yt-paper-item[test-id="0"]')?.offsetParent`, 'the card menu')
-    await page.run(`document.querySelector('tp-yt-paper-item[test-id="0"]').click()`)
+    if (await page.run<boolean>(`return !!document.querySelector('ytve-info-cards-editor-default-options')?.offsetParent`)) {
+      // The first type is Video.
+      await page.run(`document.querySelector('ytve-info-cards-editor-default-options .add-card-icon-button').click()`)
+    }
+    else {
+      await page.run(`document.querySelector('ytcp-button#add-card-button').click()`)
+      await page.until(`document.querySelector('tp-yt-paper-item[test-id="0"]')?.offsetParent`, 'the card menu')
+      await page.run(`document.querySelector('tp-yt-paper-item[test-id="0"]').click()`)
+    }
     await wait(1200)
     // A new video card opens the picker itself, or waits for its pencil.
     if (!await page.run<boolean>(`return !!document.querySelector('ytcp-video-pick-dialog #search-yours')?.offsetParent`)) {
@@ -296,7 +340,7 @@ export async function setVideoCard(videoId: string, title: string, teaser = 'Le 
     return 'set'
   }
   finally {
-    page.close()
+    await page.close()
   }
 }
 
