@@ -283,7 +283,7 @@ function runTagAction(action: KeybindActionId) {
     case 'pointThem': session.addRally(2, time); break
     case 'let': session.addLet(time); break
     case 'highlight': onWatched(idx => session.toggleHighlight(idx)); break
-    case 'break': session.endBreak(time); break
+    case 'break': breakThenAskServe(time); break
     case 'scorer1': onWatched(idx => session.setScorer(idx, slotToPlayerId.value[1] ?? null)); break
     case 'scorer2': onWatched(idx => session.setScorer(idx, slotToPlayerId.value[2] ?? null)); break
     case 'scorer3': onWatched(idx => session.setScorer(idx, slotToPlayerId.value[3] ?? null)); break
@@ -293,6 +293,76 @@ function runTagAction(action: KeybindActionId) {
     case 'save': session.saveNow(); break
   }
 }
+
+/**
+ * Who serves, asked as a set starts. The break pressed as play resumes after
+ * the warm-up (no point yet) or after a set's last point is the moment the
+ * server is on screen, so the prompt opens over the video right then: once per
+ * gap, on the first break pressed in it.
+ */
+const servePrompt = ref<{ setNumber: number, servingSide: Side | null } | null>(null)
+
+function breakThenAskServe(time: number) {
+  const before = session.derived.value.rallyStates.filter(r => r.endsAtSeconds <= time)
+  const last = before[before.length - 1]
+  const gapStart = last?.endsAtSeconds ?? 0
+  const firstInGap = !session.breaks.value.some(b => b.startsAtSeconds >= gapStart && b.startsAtSeconds < time && b.endsAtSeconds !== null)
+  const count = session.breaks.value.length
+  session.endBreak(time)
+  if (!firstInGap || session.breaks.value.length === count) return
+
+  if (!last) servePrompt.value = { setNumber: 1, servingSide: null }
+  else if (last.endedSet && !last.endedMatch && match.value?.format === 'doubles') {
+    const winner = (last.scoreAfter[0] > last.scoreBefore[0] ? 1 : 2) as Side
+    servePrompt.value = { setNumber: last.setNumber + 1, servingSide: winner }
+  }
+  if (servePrompt.value) stage.value?.pause()
+}
+
+/** At 0–0 the right-court player serves, so the server and receiver ARE the right-court slots. */
+async function saveServe(server: Slot, receiver: Slot | null) {
+  const prompt = servePrompt.value
+  servePrompt.value = null
+  if (!prompt || !bundle.value?.match) return
+  const serverSide: Side = server <= 2 ? 1 : 2
+  const right1 = serverSide === 1 ? server : receiver
+  const right2 = serverSide === 2 ? server : receiver
+
+  if (prompt.setNumber === 1) {
+    const patch = {
+      initial_server_side: serverSide,
+      ...(right1 ? { side1_right_court_slot: right1 } : {}),
+      ...(right2 ? { side2_right_court_slot: right2 } : {}),
+    }
+    Object.assign(bundle.value.match, patch)
+    await client.from('matches').update(patch).eq('id', matchId)
+  }
+  else {
+    const row = {
+      match_id: matchId,
+      set_number: prompt.setNumber,
+      server_slot: server,
+      side1_right_court_slot: right1,
+      side2_right_court_slot: right2,
+    }
+    bundle.value.setStarts = [...bundle.value.setStarts.filter(g => g.set_number !== prompt.setNumber), row]
+    await client.from('match_set_starts').upsert(row)
+  }
+  stage.value?.play()
+}
+
+/** The point list is as tall as the video and its timeline, never the whole page. */
+const playerBox = ref<HTMLElement | null>(null)
+const playerHeight = ref<number | null>(null)
+let playerObserver: ResizeObserver | null = null
+onMounted(() => {
+  if (!playerBox.value) return
+  playerObserver = new ResizeObserver(([entry]) => {
+    playerHeight.value = entry ? Math.round(entry.borderBoxSize[0]?.blockSize ?? entry.contentRect.height) : null
+  })
+  playerObserver.observe(playerBox.value)
+})
+onBeforeUnmount(() => playerObserver?.disconnect())
 
 function typing(event: KeyboardEvent) {
   const target = event.target as HTMLElement | null
@@ -407,6 +477,7 @@ const saveLabel = computed(() => {
         <div
           class="sticky top-16 z-20 -mx-4 border-b border-line bg-bg/95 px-4 pb-2 pt-2 backdrop-blur-xl lg:static lg:mx-0 lg:border-0 lg:bg-transparent lg:p-0 lg:backdrop-blur-none"
         >
+          <div ref="playerBox">
           <PlayerYouTubeStage
             ref="stage"
             @nudge="playerKeys.nudge"
@@ -459,6 +530,16 @@ const saveLabel = computed(() => {
                   />
                 </template>
               </PlayerStageChrome>
+
+              <TaggingServePrompt
+                v-if="servePrompt"
+                :set-number="servePrompt.setNumber"
+                :serving-side="servePrompt.servingSide"
+                :format="(match.format as MatchFormat)"
+                :names="names"
+                @choose="saveServe"
+                @close="servePrompt = null"
+              />
             </template>
           </PlayerYouTubeStage>
           <PlayerMatchTimeline
@@ -470,6 +551,7 @@ const saveLabel = computed(() => {
             :video-id="match.youtube_video_id"
             @seek="seekAndPlay"
           />
+          </div>
 
           <!--
             The pad is pinned with the video, not under it. Pinned content
@@ -518,10 +600,12 @@ const saveLabel = computed(() => {
           :side-labels="sideLabels"
           :slot-to-player-id="slotToPlayerId"
           :player-rows="playerRows"
-          :player-info-fields="match.player_info_fields ?? []"
+          :points-to-win="match.points_to_win ?? 21"
         />
       </div>
       <TaggingPointList
+        class="lg:self-start"
+        :style="playerHeight ? { maxHeight: `${playerHeight}px` } : undefined"
         :rallies="session.rallies.value"
         :breaks="session.breaks.value"
         :derived="session.derived.value"
@@ -529,14 +613,13 @@ const saveLabel = computed(() => {
         :slot-to-player-id="slotToPlayerId"
         :current-idx="currentRallyIdx"
         :last-inserted="session.lastInserted.value"
-        @seek="(s: number) => stage?.seekTo(s)"
+        @seek="seekAndPlay"
         @flip="session.flipWinner"
         @toggle-let="session.toggleLet"
         @toggle-highlight="session.toggleHighlight"
         @set-scorer="session.setScorer"
         @set-timestamp="session.setTimestamp"
         @delete="session.deleteRally"
-        @set-break-time="session.setBreakTime"
         @delete-break="session.deleteBreak"
       />
     </div>

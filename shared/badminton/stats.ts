@@ -13,8 +13,10 @@ import { sideOfSlot } from './rules'
 export interface PlayerScoring {
   slot: number
   playerId: string | null
-  /** Rallies this player was credited with ending. */
+  /** Rallies this player was credited with that their own side won. */
   pointsScored: number
+  /** Rallies this player was credited with that the other side won: their errors. */
+  errors: number
   /** Share of their own side's points, 0–1. Zero when the side never scored. */
   shareOfSide: number
   highlights: number
@@ -37,9 +39,12 @@ export interface SideTotals {
 export interface MatchStats {
   rallies: number
   lets: number
-  /** Rally time only — dead time between points is not counted. */
+  /** Rally time only: any tagged break inside a rally's span is taken out. */
   playedSeconds: number
-  /** Time inside tagged breaks. Open breaks contribute nothing. */
+  /**
+   * The interval at mid-set and the pauses between sets. Breaks tagged between
+   * ordinary points (or before the first one) are dead time, not a break.
+   */
   breakSeconds: number
   meanRallySeconds: number
   longestRally: { seconds: number, idx: number } | null
@@ -53,8 +58,33 @@ function scoringRallies(derived: DerivedMatch): RallyState[] {
   return derived.rallyStates.filter(r => !r.isLet)
 }
 
-function duration(rally: RallyState): number {
-  return Math.max(0, rally.endsAtSeconds - rally.startsAtSeconds)
+function overlap(rally: RallyState, b: BreakInput): number {
+  if (b.endsAtSeconds === null) return 0
+  return Math.max(0, Math.min(rally.endsAtSeconds, b.endsAtSeconds) - Math.max(rally.startsAtSeconds, b.startsAtSeconds))
+}
+
+/** A rally runs from the previous point's end; the breaks tagged inside that span are not play. */
+function duration(rally: RallyState, breaks: readonly BreakInput[]): number {
+  const span = rally.endsAtSeconds - rally.startsAtSeconds
+  return Math.max(0, breaks.reduce((left, b) => left - overlap(rally, b), span))
+}
+
+/**
+ * Rallies a real break sits in front of: the first of every set after the
+ * first, and the one after the leader reached the interval score (11 in a set
+ * to 21, 8 in a set to 15).
+ */
+function breakHosts(derived: DerivedMatch, pointsToWin: number): RallyState[] {
+  const interval = Math.ceil(pointsToWin / 2)
+  const hosts: RallyState[] = []
+  const all = derived.rallyStates
+  all.forEach((r, i) => {
+    const prev = all[i - 1]
+    if (!prev) return
+    if (prev.endedSet) hosts.push(r)
+    else if (Math.max(...r.scoreBefore) === interval && Math.max(...prev.scoreBefore) < interval) hosts.push(r)
+  })
+  return hosts
 }
 
 /**
@@ -81,7 +111,9 @@ export function playerScoring(
     .map(([slotKey, playerId]) => {
       const slot = Number(slotKey)
       const side = sideOfSlot(slot as 1 | 2 | 3 | 4)
-      const mine = rallies.filter(r => r.scoredByPlayerId === playerId)
+      const sideWon = (r: RallyState) => (r.scoreAfter[0] > r.scoreBefore[0] ? 1 : 2) === side
+      const credited = rallies.filter(r => r.scoredByPlayerId === playerId)
+      const mine = credited.filter(sideWon)
 
       // A run is consecutive *credited* points: any rally scored by someone
       // else — either side — ends it. Two of my points either side of my
@@ -89,7 +121,7 @@ export function playerScoring(
       let bestRun = 0
       let run = 0
       for (const r of rallies) {
-        if (r.scoredByPlayerId === playerId) {
+        if (r.scoredByPlayerId === playerId && sideWon(r)) {
           run++
           if (run > bestRun) bestRun = run
         }
@@ -102,6 +134,7 @@ export function playerScoring(
         slot,
         playerId: playerId ?? null,
         pointsScored: mine.length,
+        errors: credited.length - mine.length,
         shareOfSide: sidePoints[side] ? mine.length / sidePoints[side] : 0,
         highlights: mine.filter(r => r.isHighlight).length,
         bestRun,
@@ -141,13 +174,14 @@ function totalsFor(side: Side, rallies: RallyState[]): SideTotals {
 export function matchStats(
   derived: DerivedMatch,
   breaks: readonly BreakInput[] = [],
+  pointsToWin = 21,
 ): MatchStats {
   const rallies = scoringRallies(derived)
-  const playedSeconds = rallies.reduce((sum, r) => sum + duration(r), 0)
+  const playedSeconds = rallies.reduce((sum, r) => sum + duration(r, breaks), 0)
 
   let longestRally: MatchStats['longestRally'] = null
   for (const r of rallies) {
-    const seconds = duration(r)
+    const seconds = duration(r, breaks)
     if (!longestRally || seconds > longestRally.seconds) {
       longestRally = { seconds, idx: r.idx }
     }
@@ -158,10 +192,8 @@ export function matchStats(
     lets: derived.rallyStates.length - rallies.length,
     playedSeconds,
     // An open break has no end yet, so it has no measurable length.
-    breakSeconds: breaks.reduce(
-      (sum, b) => sum + (b.endsAtSeconds === null ? 0 : b.endsAtSeconds - b.startsAtSeconds),
-      0,
-    ),
+    breakSeconds: breakHosts(derived, pointsToWin)
+      .reduce((sum, r) => sum + breaks.reduce((t, b) => t + overlap(r, b), 0), 0),
     meanRallySeconds: rallies.length ? playedSeconds / rallies.length : 0,
     longestRally,
     sides: [totalsFor(1, rallies), totalsFor(2, rallies)],

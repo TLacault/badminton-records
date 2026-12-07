@@ -335,7 +335,8 @@ const STEPS: Step[] = [
       return (kits.value.shorts?.at ?? 0) > (step('sh-make').since ?? 0)
     }, 3000),
   },
-  { id: 'sh-upload', label: 'Upload', upload: 'shorts', after: ['sh-make', 'yt-upload'], run: () => autoUpload('shorts') },
+  // The Short goes up as soon as it is made; the highlights only once the full video is up.
+  { id: 'sh-upload', label: 'Upload', upload: 'shorts', after: ['sh-make'], run: () => autoUpload('shorts') },
 ]
 const byId = Object.fromEntries(STEPS.map(s => [s.id, s])) as Record<StepId, Step>
 const ready = (s: Step) => s.after.every(d => step(d).status === 'done' || skipped(d))
@@ -522,6 +523,12 @@ const STEP_ICON: Record<StepId, typeof Tag> = {
 const OPEN: Partial<Record<StepId, { to: string, label: string }>> = {
   'tag': { to: `/admin/matches/${matchId}/tag`, label: 'Tagger' },
   'sh-make': { to: `/admin/matches/${matchId}/shorts`, label: 'Shorts tool' },
+}
+
+/** The video on YouTube, once this card's is up. */
+function youtubeUrl(d: Dock) {
+  const id = d.kind ? linkedOf(d.kind)?.youtube_video_id : match.value?.youtube_video_id
+  return id ? `https://www.youtube.com/watch?v=${id}` : null
 }
 
 function picture(d: Dock) {
@@ -961,6 +968,7 @@ const TONE = {
         :style="dockState(d).tone === 'turn' ? 'box-shadow: var(--ui-glow-soft)' : undefined"
         :aria-label="d.label"
       >
+        <div class="relative">
         <!-- Miniature: the video once it is on YouTube, else the thumbnail it will go up with. -->
         <component
           :is="picture(d).to ? NuxtLink : 'div'"
@@ -972,13 +980,24 @@ const TONE = {
           <div v-else class="absolute inset-0 grid place-items-center text-ink-subtle/50">
             <component :is="d.icon" :size="28" aria-hidden="true" />
           </div>
-          <span class="absolute left-2 top-2 inline-flex items-center gap-1 rounded-md px-2 py-0.5 font-display text-[0.625rem] font-bold uppercase tracking-widest backdrop-blur" :class="TONE[dockState(d).tone]">
-            <BellRing v-if="dockState(d).tone === 'turn'" :size="11" aria-hidden="true" />
-            <LoaderCircle v-else-if="dockState(d).tone === 'live'" :size="11" class="animate-spin" aria-hidden="true" />
-            <Check v-else-if="dockState(d).tone === 'done'" :size="11" aria-hidden="true" />
-            {{ dockState(d).text }}
-          </span>
         </component>
+        <!-- Outside the miniature (itself a link): once up, the pin opens the video on YouTube. -->
+        <component
+          :is="youtubeUrl(d) ? 'a' : 'span'"
+          :href="youtubeUrl(d) ?? undefined"
+          :target="youtubeUrl(d) ? '_blank' : undefined"
+          :rel="youtubeUrl(d) ? 'noopener' : undefined"
+          :title="youtubeUrl(d) ? 'Watch it on YouTube' : undefined"
+          class="absolute left-2 top-2 inline-flex items-center gap-1 rounded-md px-2 py-0.5 font-display text-[0.625rem] font-bold uppercase tracking-widest backdrop-blur"
+          :class="[TONE[dockState(d).tone], youtubeUrl(d) ? 'transition-opacity duration-150 hover:opacity-80' : '']"
+        >
+          <BellRing v-if="dockState(d).tone === 'turn'" :size="11" aria-hidden="true" />
+          <LoaderCircle v-else-if="dockState(d).tone === 'live'" :size="11" class="animate-spin" aria-hidden="true" />
+          <Check v-else-if="dockState(d).tone === 'done'" :size="11" aria-hidden="true" />
+          {{ dockState(d).text }}
+          <ExternalLink v-if="youtubeUrl(d)" :size="10" aria-hidden="true" />
+        </component>
+        </div>
 
         <div class="flex items-center gap-2 px-3.5 pt-3">
           <component :is="d.icon" :size="15" class="text-accent" aria-hidden="true" />
@@ -1161,7 +1180,14 @@ const TONE = {
                 </a>
               </div>
               <div class="flex gap-1.5">
-                <button v-if="!notes[byId[id].upload!]?.videoId" type="button" class="btn btn-sm btn-primary flex-1" title="Upload this video to your YouTube channel" @click="openForm(byId[id].upload!)">
+                <button
+                  v-if="!notes[byId[id].upload!]?.videoId"
+                  type="button"
+                  class="btn btn-sm btn-primary flex-1"
+                  :disabled="byId[id].upload === 'highlights' && !linkedOf('match')"
+                  :title="byId[id].upload === 'highlights' && !linkedOf('match') ? 'The full video goes up first' : 'Upload this video to your YouTube channel'"
+                  @click="openForm(byId[id].upload!)"
+                >
                   <UiYouTubeGlyph :size="14" /> Upload to YouTube
                 </button>
                 <button v-if="step(id).status === 'waiting'" type="button" class="btn btn-sm btn-ghost" title="Look for it on the channel now" aria-label="Check the channel now" @click="wakeAll">

@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import type { Adjust } from '~~/shared/reel'
 import { RotateCcw } from '@lucide/vue'
-import { ADJUST_KEYS, isNeutral, NO_ADJUST, readAdjust } from '~~/shared/reel'
+import { ADJUST_GROUPS, isNeutral, NO_ADJUST, readAdjust } from '~~/shared/reel'
 
 /** Picture correction sliders (shared/reel/adjust.ts), for the clip editor and the YouTube edit. Double-click a slider to zero it. */
 const props = defineProps<{ modelValue: Adjust | null | undefined }>()
@@ -20,8 +20,10 @@ const shown = (n: number) => `${n > 0 ? '+' : ''}${Math.round(n * 100)}`
         <RotateCcw :size="13" aria-hidden="true" /> {{ $t('adjust.reset') }}
       </button>
     </div>
-    <div class="mt-2 grid grid-cols-1 gap-x-5 gap-y-3 sm:grid-cols-2">
-      <label v-for="key in ADJUST_KEYS" :key="key" class="block" @dblclick="set(key, 0)">
+    <fieldset v-for="group in ADJUST_GROUPS" :key="group.id" class="mt-3">
+      <legend class="text-[0.625rem] font-semibold uppercase tracking-[0.12em] text-ink-subtle">{{ $t(`adjust.${group.id}`) }}</legend>
+      <div class="mt-1.5 grid grid-cols-1 gap-x-5 gap-y-3 sm:grid-cols-2">
+      <label v-for="key in group.keys" :key="key" class="block" @dblclick="set(key, 0)">
         <span class="flex justify-between text-xs text-ink-muted">
           <span>{{ $t(`adjust.${key}`) }}</span>
           <span class="font-mono tabular-nums" :class="value[key] ? 'text-ink' : 'text-ink-subtle'">{{ shown(value[key]) }}</span>
@@ -34,7 +36,8 @@ const shown = (n: number) => `${n > 0 ? '+' : ''}${Math.round(n * 100)}`
           @input="set(key, Number(($event.target as HTMLInputElement).value))"
         >
       </label>
-    </div>
+      </div>
+    </fieldset>
     <p class="mt-2 text-[0.6875rem] leading-relaxed text-ink-subtle">{{ $t('adjust.hint') }}</p>
   </div>
 </template>

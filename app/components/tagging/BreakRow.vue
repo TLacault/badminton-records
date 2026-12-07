@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import type { BreakInput } from '~~/shared/badminton'
-import { CornerDownRight, Pause, Trash2 } from '@lucide/vue'
+import { X } from '@lucide/vue'
 
 const props = withDefaults(
   defineProps<{
@@ -12,100 +12,35 @@ const props = withDefaults(
 )
 
 const emit = defineEmits<{
-  seek: [seconds: number]
-  'set-time': [idx: number, edge: 'start' | 'end', seconds: number]
   delete: [idx: number]
 }>()
 
 /** Dead time, in whole seconds. An open break has no length to show yet. */
 const length = computed(() => {
   const end = props.brk.endsAtSeconds
-  if (end === null) return null
-  return Math.round(end - props.brk.startsAtSeconds)
+  return end === null ? 'open' : `${Math.round(end - props.brk.startsAtSeconds)}s`
 })
-
-function edgeSeconds(b: BreakInput, edge: 'start' | 'end') {
-  return edge === 'start' ? b.startsAtSeconds : b.endsAtSeconds ?? 0
-}
-
-/**
- * Commit a hand-typed edge. Unreadable input is reverted rather than written,
- * as in `PointRow`. The session decides what the value becomes — it clamps the
- * OTHER edge back if this one now crosses a point — so the field is re-read
- * from the prop on the next render rather than trusted here.
- */
-function commitTime(event: Event, edge: 'start' | 'end') {
-  const input = event.target as HTMLInputElement
-  const seconds = parseClock(input.value)
-  const current = edgeSeconds(props.brk, edge)
-  if (seconds === null) {
-    input.value = formatClock(current)
-    return
-  }
-  if (seconds !== current) emit('set-time', props.brk.idx, edge, seconds)
-  input.value = formatClock(seconds)
-}
 </script>
 
 <template>
-  <!--
-    Deliberately quieter than a point row: dashed and washed out, the same
-    language the timeline uses for dead time, so a scan down the list reads the
-    breaks as the gaps between the play rather than as more of it.
-  -->
+  <!-- A pause between points is a divider, not a row: the points are what is read. -->
   <li
     data-testid="break-row"
-    class="my-1 flex items-center gap-2 rounded-lg border border-dashed border-line bg-bg-deep/40 px-1 py-1.5 text-xs text-ink-subtle transition-colors duration-150 hover:border-line-strong"
+    class="group flex items-center gap-2 py-0.5 text-[0.625rem] text-ink-subtle"
     :class="flash ? 'point-flash' : ''"
     :data-break-idx="brk.idx"
+    :title="`Break ${formatClock(brk.startsAtSeconds)} → ${brk.endsAtSeconds === null ? 'open' : formatClock(brk.endsAtSeconds)}`"
   >
-    <button
-      class="shrink-0 transition-colors duration-150 hover:text-accent"
-      :title="`Jump to ${formatClock(brk.startsAtSeconds)}`"
-      @click="emit('seek', brk.startsAtSeconds)"
-    >
-      <CornerDownRight :size="12" />
-    </button>
-
-    <Pause :size="12" class="shrink-0 opacity-70" aria-hidden="true" />
-
-    <input
-      data-testid="break-start"
-      :value="formatClock(brk.startsAtSeconds)"
-      class="w-12 shrink-0 rounded bg-transparent px-1 text-left font-mono hover:bg-panel-strong focus:bg-panel-strong focus:text-ink focus:outline-none"
-      title="Break starts at — edit to retime (mm:ss)"
-      @focus="($event.target as HTMLInputElement).select()"
-      @keydown.enter="($event.target as HTMLInputElement).blur()"
-      @blur="commitTime($event, 'start')"
-    >
-
-    <span class="shrink-0 opacity-60">→</span>
-
-    <input
-      v-if="brk.endsAtSeconds !== null"
-      data-testid="break-end"
-      :value="formatClock(brk.endsAtSeconds)"
-      class="w-12 shrink-0 rounded bg-transparent px-1 text-left font-mono hover:bg-panel-strong focus:bg-panel-strong focus:text-ink focus:outline-none"
-      title="Break ends at — edit to retime (mm:ss)"
-      @focus="($event.target as HTMLInputElement).select()"
-      @keydown.enter="($event.target as HTMLInputElement).blur()"
-      @blur="commitTime($event, 'end')"
-    >
-    <span v-else data-testid="break-end" class="w-12 shrink-0 font-mono text-accent">open</span>
-
-    <span class="min-w-0 flex-1 truncate uppercase tracking-[0.12em] opacity-70">
-      Break
-    </span>
-
-    <span v-if="length !== null" class="shrink-0 tabular-nums opacity-70">{{ length }}s</span>
-
+    <span class="h-px flex-1 bg-line-strong" aria-hidden="true" />
+    <span class="tabular-nums" :class="brk.endsAtSeconds === null ? 'text-accent' : 'opacity-70'">{{ length }}</span>
+    <span class="h-px flex-1 bg-line-strong" aria-hidden="true" />
     <button
       data-testid="break-delete"
-      class="shrink-0 transition-colors duration-150 hover:text-accent"
+      class="opacity-0 transition-opacity duration-150 hover:text-accent focus-visible:opacity-100 group-hover:opacity-100"
       title="Delete break"
       @click="emit('delete', brk.idx)"
     >
-      <Trash2 :size="14" />
+      <X :size="12" />
     </button>
   </li>
 </template>

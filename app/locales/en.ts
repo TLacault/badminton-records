@@ -223,7 +223,7 @@ export default {
 
   adjust: {
     title: "Picture",
-    hint: "On the whole film. The preview is close; the render is exact.",
+    hint: "On the whole film. Double-click a slider to zero it.",
     reset: "Reset",
     exposure: "Luminosity",
     contrast: "Contrast",
@@ -232,6 +232,14 @@ export default {
     vibrance: "Vibrance",
     warmth: "Warmth",
     sharpness: "Sharpness",
+    highlights: "Highlights",
+    shadows: "Shadows",
+    blacks: "Blacks",
+    tint: "Tint",
+    hue: "Hue",
+    light: "Light",
+    colour: "Colour",
+    detail: "Detail",
   },
   reel: {
     eyebrow: "Highlight cutter",

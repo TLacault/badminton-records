@@ -57,7 +57,7 @@ describe('body pieces', () => {
     expect(bodyWindows(500, [], '60/1')).toEqual([{ from: 0, to: 120 }, { from: 120, to: 240 }, { from: 240, to: 360 }, { from: 360, to: 500 }])
     // A sting at 119 → the edge moves past it and its whoosh.
     const w = bodyWindows(300, [119], '60/1')
-    expect(w[0]!.to).toBe(122)
+    expect(w[0]!.to).toBe(124)
     expect(w.at(-1)!.to).toBe(300)
     expect(bodyWindows(100, [], '60/1')).toEqual([{ from: 0, to: 100 }])
   })

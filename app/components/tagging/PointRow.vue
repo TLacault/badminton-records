@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import type { RallyInput, RallyState } from '~~/shared/badminton'
-import { Check, CircleDashed, CornerDownRight, Minus, RotateCcw, Star, Trash2, User, X } from '@lucide/vue'
+import { Check, CircleDashed, Minus, RotateCcw, Star, Trash2, User, X } from '@lucide/vue'
 
 const props = withDefaults(
   defineProps<{
@@ -12,8 +12,10 @@ const props = withDefaults(
     flash?: boolean
     /** The point on screen right now, and what the editing keys will change. */
     current?: boolean
+    /** Where a click plays the point from: its start, or the end of the break in front of it. */
+    playFrom?: number | null
   }>(),
-  { flash: false, current: false },
+  { flash: false, current: false, playFrom: null },
 )
 
 const emit = defineEmits<{
@@ -35,6 +37,12 @@ const scorerOptions = computed(() => [
     icon: User,
   })),
 ])
+
+/** The whole row plays the point; its own controls keep their clicks. */
+function play(event: MouseEvent) {
+  if ((event.target as HTMLElement).closest('button, input, select, [role="combobox"], [role="listbox"], [role="option"]')) return
+  emit('seek', props.playFrom ?? props.state?.startsAtSeconds ?? 0)
+}
 
 /**
  * Commit a hand-typed timecode. Unreadable input is reverted rather than
@@ -59,25 +67,20 @@ function commitTime(event: Event, rally: RallyInput) {
     while the mouse is somewhere in the list.
   -->
   <li
-    class="flex items-center gap-2 rounded-lg border-b border-line px-1 py-1.5 text-xs transition-colors duration-150 hover:bg-accent-soft"
+    class="flex cursor-pointer items-center gap-2 rounded-lg border-b border-line px-1 py-1.5 text-xs transition-colors duration-150 hover:bg-accent-soft"
     :class="[
       flash ? 'point-flash' : '',
       current ? 'bg-accent-soft shadow-[inset_2px_0_0_var(--ui-accent)]' : '',
     ]"
     :data-rally-idx="rally.idx"
     :data-current="current ? 'true' : undefined"
+    title="Play this point"
+    @click="play"
   >
-    <button
-      class="shrink-0 text-ink-subtle transition-colors duration-150 hover:text-accent"
-      :title="`Jump to ${formatClock(state?.startsAtSeconds ?? 0)}`"
-      @click="emit('seek', state?.startsAtSeconds ?? 0)"
-    >
-      <CornerDownRight :size="12" />
-    </button>
 
     <!--
       The END of the rally, which is what is stored and what the admin
-      corrects. The seek button above jumps to where the point starts.
+      corrects. Clicking the row plays the point.
     -->
     <input
       data-testid="row-time"

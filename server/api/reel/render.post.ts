@@ -18,6 +18,7 @@ import {
   sourcePath,
   startJob,
 } from '../../utils/reel'
+import { lookFilter } from '../../utils/look'
 import { buildRenderPlan } from '../../utils/reelFfmpeg'
 
 /**
@@ -183,6 +184,7 @@ export default defineEventHandler(async (event) => {
 
   const plan = buildRenderPlan({
     project,
+    look: await lookFilter(project.adjust),
     source,
     songs,
     intro,

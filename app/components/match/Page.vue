@@ -490,7 +490,7 @@ useSeoMeta({
       :side-labels="sideLabels"
       :slot-to-player-id="slotToPlayerId"
       :player-rows="playerRows"
-      :player-info-fields="match.player_info_fields ?? []"
+      :points-to-win="match.points_to_win"
       :revealed="detailsVisible"
       @reveal="reveal"
     />

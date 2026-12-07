@@ -1,39 +1,28 @@
 <script setup lang="ts">
-import type { BreakInput, DerivedMatch, MatchFormat } from '~~/shared/badminton'
+import type { BreakInput, DerivedMatch, MatchFormat, WarningCode } from '~~/shared/badminton'
 import type { PlayerInfoSource } from '~/utils/players'
-import {
-  ChevronDown,
-  Clock,
-  Eye,
-  Flame,
-  Hourglass,
-  Percent,
-  Repeat,
-  Star,
-  Target,
-  Timer,
-  TriangleAlert,
-  Trophy,
-  Zap,
-} from '@lucide/vue'
+import { ChevronDown, Eye, TriangleAlert, Trophy } from '@lucide/vue'
 import { matchStats, playerScoring } from '~~/shared/badminton'
+import { clubName } from '~~/shared/publish'
+import { clubTag } from '~/utils/players'
 
 const props = withDefaults(
   defineProps<{
     derived: DerivedMatch | null
     breaks: readonly BreakInput[]
     format: MatchFormat
+    /** Sets to 15 put the interval at 8, sets to 21 at 11: it decides which breaks count. */
+    pointsToWin?: number
     names: Record<number, string>
     /** Side labels — "Tim & Adrien", not "Us". */
     sideLabels: Record<number, string>
     slotToPlayerId: Record<number, string | null>
-    /** Full roster rows, keyed by player id, for the personal-detail chips. */
+    /** Full roster rows, keyed by player id, for the club and ranks. */
     playerRows: Record<string, PlayerInfoSource>
-    playerInfoFields: readonly string[]
     /** False blurs the panel: it prints the final score. */
     revealed?: boolean
   }>(),
-  { revealed: true },
+  { revealed: true, pointsToWin: 21 },
 )
 
 const emit = defineEmits<{ reveal: [] }>()
@@ -41,11 +30,17 @@ const emit = defineEmits<{ reveal: [] }>()
 const open = ref(true)
 
 const stats = computed(() =>
-  props.derived ? matchStats(props.derived, props.breaks) : null,
+  props.derived ? matchStats(props.derived, props.breaks, props.pointsToWin) : null,
 )
 
 const scoring = computed(() =>
   props.derived ? playerScoring(props.derived, props.slotToPlayerId) : [],
+)
+
+/** Serve set-up is asked for in the tagger now; its warnings are noise here. */
+const HIDDEN_WARNINGS: WarningCode[] = ['missing_initial_server', 'ambiguous_set_start']
+const warnings = computed(() =>
+  (props.derived?.warnings ?? []).filter(w => !HIDDEN_WARNINGS.includes(w.code)),
 )
 
 /** Doubles fields 1+2 against 3+4; singles just 1 against 3. */
@@ -59,52 +54,108 @@ const sides = computed(() => {
       totals: stats.value?.sides[i] ?? null,
       won: props.derived?.matchWinnerSide === side,
       players: group
+        .filter(slot => props.names[slot])
         .map((slot) => {
           const playerId = props.slotToPlayerId[slot] ?? null
+          const info = playerId ? props.playerRows[playerId] : null
           const row = scoring.value.find(r => r.slot === slot)
           return {
             slot,
-            name: props.names[slot] ?? `Slot ${slot}`,
-            chips: playerInfoChips(playerId ? props.playerRows[playerId] : null, props.playerInfoFields),
+            name: props.names[slot]!,
+            club: clubTag(clubName(info?.club)),
+            ranks: [
+              { key: 'S', value: info?.rank_singles },
+              { key: 'D', value: info?.rank_doubles },
+              { key: 'M', value: info?.rank_mixed },
+            ].filter(r => r.value),
             points: row?.pointsScored ?? 0,
-            share: row?.shareOfSide ?? 0,
-            highlights: row?.highlights ?? 0,
-            bestRun: row?.bestRun ?? 0,
-            tagged: Boolean(row),
+            errors: row?.errors ?? 0,
           }
-        })
-        .filter(p => props.names[p.slot]),
+        }),
     }
   })
 })
 
 /** `95` → `1m 35s`. Rally lengths, where a bare count of seconds reads poorly. */
 function clock(seconds: number): string {
-  if (seconds < 60) return `${Math.round(seconds)}s`
-  const m = Math.floor(seconds / 60)
-  return `${m}m ${String(Math.round(seconds % 60)).padStart(2, '0')}s`
+  const total = Math.round(seconds)
+  if (total < 60) return `${total}s`
+  return `${Math.floor(total / 60)}m ${String(total % 60).padStart(2, '0')}s`
 }
 
-const tiles = computed(() => {
+const facts = computed(() => {
   const s = stats.value
   if (!s) return []
   return [
-    { key: 'rallies', icon: Target, label: 'Rallies', value: String(s.rallies) },
-    { key: 'played', icon: Timer, label: 'Rally time', value: clock(s.playedSeconds) },
-    { key: 'mean', icon: Clock, label: 'Average rally', value: clock(s.meanRallySeconds) },
-    {
-      key: 'longest',
-      icon: Zap,
-      label: 'Longest rally',
-      value: s.longestRally ? clock(s.longestRally.seconds) : '—',
-    },
-    { key: 'breaks', icon: Hourglass, label: 'Break time', value: clock(s.breakSeconds) },
-    { key: 'lets', icon: Repeat, label: 'Lets', value: String(s.lets) },
+    { key: 'rallies', label: 'Rallies', value: String(s.rallies) },
+    { key: 'played', label: 'Rally time', value: clock(s.playedSeconds) },
+    { key: 'mean', label: 'Average', value: clock(s.meanRallySeconds) },
+    { key: 'longest', label: 'Longest', value: s.longestRally ? clock(s.longestRally.seconds) : '—' },
+    { key: 'breaks', label: 'Breaks', value: clock(s.breakSeconds) },
+    { key: 'lets', label: 'Lets', value: String(s.lets) },
   ]
 })
 
-const STAT_HEAD = 'pb-1.5 text-right font-display text-[0.625rem] font-semibold uppercase tracking-[0.1em] text-ink-subtle'
-const STAT_CELL = 'py-1.5 text-right tabular-nums'
+/**
+ * The score as it went, one step per point: each side's line climbs when it
+ * scores and both drop back to 0 at a set's end. Lets move nothing, so they
+ * are left out of the x axis.
+ */
+const W = 600
+const H = 150
+const PAD = { top: 18, right: 8, bottom: 16, left: 22 }
+
+const graph = computed(() => {
+  const points = (props.derived?.rallyStates ?? []).filter(r => !r.isLet)
+  if (!points.length) return null
+  const top = Math.max(...points.map(r => Math.max(...r.scoreAfter)), 1)
+  const step = (W - PAD.left - PAD.right) / points.length
+  const x = (i: number) => PAD.left + i * step
+  const y = (v: number) => H - PAD.bottom - (v / top) * (H - PAD.top - PAD.bottom)
+
+  const paths: [string, string] = ['', '']
+  const sets: { number: number, x0: number, x1: number, score: string, won: 1 | 2 | null }[] = []
+  points.forEach((r, i) => {
+    const first = i === 0 || points[i - 1]!.setNumber !== r.setNumber
+    if (first) sets.push({ number: r.setNumber, x0: x(i), x1: x(i), score: '', won: null })
+    for (const side of [0, 1] as const) {
+      if (first) paths[side] += `M${x(i)},${y(r.scoreBefore[side])}`
+      paths[side] += `H${x(i + 1)}V${y(r.scoreAfter[side])}`
+    }
+    const set = sets[sets.length - 1]!
+    set.x1 = x(i + 1)
+    set.score = `${r.scoreAfter[0]}–${r.scoreAfter[1]}`
+  })
+  for (const set of sets) set.won = stats.value?.sets.find(s => s.number === set.number)?.winnerSide ?? null
+
+  const ticks = [0, Math.round(top / 2), top]
+  return { points, paths, sets, ticks, x, y, step }
+})
+
+const hover = ref<number | null>(null)
+const hovered = computed(() => {
+  const g = graph.value
+  if (!g || hover.value === null) return null
+  const r = g.points[hover.value]
+  if (!r) return null
+  const winner = r.scoreAfter[0] > r.scoreBefore[0] ? 1 : 2
+  return {
+    x: g.x(hover.value + 1),
+    left: `${(g.x(hover.value + 1) / W) * 100}%`,
+    text: `S${r.setNumber} · ${r.scoreAfter[0]}–${r.scoreAfter[1]}`,
+    who: props.sideLabels[winner] ?? '',
+  }
+})
+
+function onMove(event: PointerEvent) {
+  const g = graph.value
+  if (!g) return
+  const box = (event.currentTarget as SVGElement).getBoundingClientRect()
+  const vx = ((event.clientX - box.left) / box.width) * W
+  hover.value = Math.min(g.points.length - 1, Math.max(0, Math.floor((vx - PAD.left) / g.step)))
+}
+
+const TH = 'pb-1.5 font-display text-[0.625rem] font-semibold uppercase tracking-[0.1em] text-ink-subtle'
 </script>
 
 <template>
@@ -130,122 +181,147 @@ const STAT_CELL = 'py-1.5 text-right tabular-nums'
 
     <div v-show="open" id="match-details-body" class="relative mt-4">
       <div :class="revealed ? '' : 'pointer-events-none select-none blur-md'">
-        <div v-if="stats?.sets.length" class="border-t border-line pt-4">
-          <p class="label text-[0.6875rem]">
-            {{ $t('match.sets') }}
-          </p>
-          <ul data-testid="set-scores" class="mt-2 flex flex-wrap gap-2">
+        <!-- Score flow: two step lines, one per side, restarting each set. -->
+        <figure v-if="graph" data-testid="score-graph" class="border-t border-line pt-4">
+          <div class="mb-2 flex items-center gap-4 text-xs text-ink-muted">
+            <span class="flex items-center gap-1.5"><span class="h-0.5 w-4 rounded bg-accent" aria-hidden="true" />{{ sideLabels[1] ?? 'Us' }}</span>
+            <span class="flex items-center gap-1.5"><span class="h-0.5 w-4 rounded bg-ink-muted" aria-hidden="true" />{{ sideLabels[2] ?? 'Opponents' }}</span>
+          </div>
+          <div class="relative">
+            <svg
+              :viewBox="`0 0 ${W} ${H}`"
+              class="block h-auto w-full touch-none"
+              role="img"
+              :aria-label="`Score by point: ${graph.sets.map(s => `set ${s.number} ${s.score}`).join(', ')}`"
+              @pointermove="onMove"
+              @pointerleave="hover = null"
+            >
+              <g class="text-line" stroke="currentColor" stroke-width="1">
+                <line
+                  v-for="t in graph.ticks"
+                  :key="t"
+                  :x1="PAD.left"
+                  :x2="W - PAD.right"
+                  :y1="graph.y(t)"
+                  :y2="graph.y(t)"
+                  :stroke-dasharray="t ? '2 3' : undefined"
+                />
+              </g>
+              <g class="fill-ink-subtle text-[9px] tabular-nums">
+                <text v-for="t in graph.ticks" :key="t" :x="PAD.left - 5" :y="graph.y(t) + 3" text-anchor="end">{{ t }}</text>
+              </g>
+              <g v-for="(set, i) in graph.sets" :key="set.number">
+                <line
+                  v-if="i > 0"
+                  :x1="set.x0"
+                  :x2="set.x0"
+                  :y1="PAD.top - 6"
+                  :y2="H - PAD.bottom"
+                  class="text-line-strong"
+                  stroke="currentColor"
+                  stroke-width="1"
+                />
+                <text
+                  :x="(set.x0 + set.x1) / 2"
+                  :y="PAD.top - 8"
+                  text-anchor="middle"
+                  class="font-display text-[10px] font-bold tabular-nums"
+                  :class="set.won === 1 ? 'fill-accent' : 'fill-ink-muted'"
+                >S{{ set.number }} {{ set.score }}</text>
+              </g>
+              <path :d="graph.paths[1]" fill="none" class="text-ink-muted" stroke="currentColor" stroke-width="2" stroke-linejoin="round" />
+              <path :d="graph.paths[0]" fill="none" class="text-accent" stroke="currentColor" stroke-width="2" stroke-linejoin="round" />
+              <line
+                v-if="hovered"
+                :x1="hovered.x"
+                :x2="hovered.x"
+                :y1="PAD.top"
+                :y2="H - PAD.bottom"
+                class="text-ink-subtle"
+                stroke="currentColor"
+                stroke-width="1"
+              />
+            </svg>
+            <div
+              v-if="hovered"
+              class="pointer-events-none absolute top-0 -translate-x-1/2 whitespace-nowrap rounded-md border border-line bg-bg px-2 py-1 text-xs shadow-sm"
+              :style="{ left: hovered.left }"
+            >
+              <span class="font-display font-bold tabular-nums text-ink">{{ hovered.text }}</span>
+              <span class="ml-1.5 text-ink-subtle">{{ hovered.who }}</span>
+            </div>
+          </div>
+        </figure>
+
+        <!-- Sets and the match's numbers, one compact strip. -->
+        <div v-if="stats?.sets.length" class="mt-4 flex flex-wrap items-center gap-x-5 gap-y-3 border-t border-line pt-4">
+          <ul data-testid="set-scores" class="flex flex-wrap gap-1.5">
             <li
               v-for="set in stats.sets"
               :key="set.number"
-              class="rounded-lg border px-2.5 py-1 font-display text-sm font-bold tabular-nums"
+              class="rounded-md border px-2 py-0.5 font-display text-sm font-bold tabular-nums"
               :class="set.winnerSide === 1
                 ? 'border-accent/35 bg-accent-soft text-accent'
                 : 'border-line text-ink-muted'"
             >
-              <span class="mr-1.5 text-[0.625rem] font-semibold uppercase tracking-[0.1em] text-ink-subtle">
-                S{{ set.number }}
-              </span>
-              {{ set.score[0] }}–{{ set.score[1] }}
+              <span class="mr-1 text-[0.625rem] font-semibold uppercase tracking-[0.1em] text-ink-subtle">S{{ set.number }}</span>{{ set.score[0] }}–{{ set.score[1] }}
             </li>
           </ul>
-        </div>
-
-        <dl v-if="tiles.length" class="mt-6 grid grid-cols-2 gap-3 border-t border-line pt-4 sm:grid-cols-3">
-          <div v-for="tile in tiles" :key="tile.key" class="rounded-xl border border-line px-3 py-2.5">
-            <dt class="flex items-center gap-1.5 text-[0.6875rem] uppercase tracking-[0.08em] text-ink-subtle">
-              <component :is="tile.icon" :size="12" class="text-accent" aria-hidden="true" />
-              {{ tile.label }}
-            </dt>
-            <dd class="mt-1 font-display text-lg font-bold tabular-nums text-ink">
-              {{ tile.value }}
-            </dd>
-          </div>
-        </dl>
-
-        <div class="mt-6 border-t border-line pt-4">
-          <p class="label mb-3 text-[0.6875rem]">
-            {{ $t('match.players') }}
-          </p>
-        <div class="grid gap-5 sm:grid-cols-2 sm:gap-6">
-          <div v-for="s in sides" :key="s.side" :data-testid="`side-${s.side}`">
-            <div class="flex items-baseline justify-between gap-3 border-b border-line pb-2">
-              <p class="flex items-center gap-1.5 font-display text-base font-bold uppercase tracking-wide">
-                <Trophy v-if="s.won" :size="14" class="text-accent" aria-hidden="true" />
-                {{ s.label }}
-              </p>
-              <p class="font-display text-2xl font-bold tabular-nums leading-none" :class="s.won ? 'text-accent' : 'text-ink-muted'">
-                {{ s.totals?.points ?? 0 }}
-              </p>
+          <dl class="flex flex-wrap gap-x-4 gap-y-1 text-sm">
+            <div v-for="f in facts" :key="f.key" class="flex items-baseline gap-1.5">
+              <dt class="text-[0.6875rem] uppercase tracking-[0.08em] text-ink-subtle">{{ f.label }}</dt>
+              <dd class="font-display font-bold tabular-nums text-ink">{{ f.value }}</dd>
             </div>
-
-            <table class="mt-1 w-full text-sm">
-              <thead>
-                <tr>
-                  <th class="pb-1.5 text-left font-display text-[0.625rem] font-semibold uppercase tracking-[0.1em] text-ink-subtle">
-                    {{ $t('match.player') }}
-                  </th>
-                  <th :class="STAT_HEAD" :title="$t('match.pointsScored')">
-                    <Target :size="12" class="ml-auto" aria-hidden="true" />
-                    <span class="sr-only">Points scored</span>
-                  </th>
-                  <th :class="STAT_HEAD" :title="$t('match.pointsShare')">
-                    <Percent :size="12" class="ml-auto" aria-hidden="true" />
-                    <span class="sr-only">Share of the side's points</span>
-                  </th>
-                  <th :class="STAT_HEAD" :title="$t('match.highlights')">
-                    <Star :size="12" class="ml-auto" aria-hidden="true" />
-                    <span class="sr-only">Highlights</span>
-                  </th>
-                  <th :class="STAT_HEAD" :title="$t('match.bestRun')">
-                    <Flame :size="12" class="ml-auto" aria-hidden="true" />
-                    <span class="sr-only">Best run of points</span>
-                  </th>
-                </tr>
-              </thead>
-              <tbody>
-                <tr v-for="p in s.players" :key="p.slot" class="border-t border-line/70">
-                  <td class="py-1.5 pr-2">
-                    <span class="block truncate font-medium text-ink">{{ p.name }}</span>
-                    <span v-if="p.chips.length" class="mt-0.5 flex flex-wrap gap-1">
-                      <span
-                        v-for="chip in p.chips"
-                        :key="chip.id"
-                        :title="chip.label"
-                        class="rounded border border-line px-1 py-px text-[0.625rem] text-ink-subtle"
-                      >{{ chip.value }}</span>
-                    </span>
-                  </td>
-                  <td :class="STAT_CELL" class="font-semibold text-ink">
-                    {{ p.points }}
-                  </td>
-                  <td :class="STAT_CELL" class="text-ink-muted">
-                    {{ Math.round(p.share * 100) }}%
-                  </td>
-                  <td :class="STAT_CELL" class="text-ink-muted">
-                    {{ p.highlights }}
-                  </td>
-                  <td :class="STAT_CELL" class="text-ink-muted">
-                    {{ p.bestRun }}
-                  </td>
-                </tr>
-              </tbody>
-            </table>
-
-            <p v-if="s.totals && s.totals.attributed < s.totals.points" class="mt-2 text-xs text-ink-subtle">
-              {{ s.totals.points - s.totals.attributed }} point{{ s.totals.points - s.totals.attributed === 1 ? '' : 's' }}
-              {{ $t('match.noScorer') }}
-            </p>
-            <p v-if="s.totals" class="mt-1 text-xs text-ink-subtle tabular-nums">
-              {{ s.totals.wonOnServe }} won on serve · best run {{ s.totals.bestRun }}
-            </p>
-          </div>
-        </div>
+          </dl>
         </div>
 
-        <ul v-if="derived?.warnings.length" data-testid="details-warnings" class="mt-5 space-y-1.5">
+        <div class="mt-4 overflow-x-auto border-t border-line pt-4">
+          <table data-testid="players-table" class="w-full text-sm">
+            <thead>
+              <tr>
+                <th :class="TH" class="text-left">{{ $t('match.player') }}</th>
+                <th :class="TH" class="text-left">Club</th>
+                <th :class="TH" class="text-left">Ranks</th>
+                <th :class="TH" class="text-right" :title="$t('match.pointsScored')">Pts</th>
+                <th :class="TH" class="text-right" title="Points lost on this player's error">Err</th>
+              </tr>
+            </thead>
+            <tbody v-for="s in sides" :key="s.side" :data-testid="`side-${s.side}`">
+              <tr class="border-t border-line">
+                <td colspan="3" class="pb-1 pt-2.5">
+                  <span class="flex items-center gap-1.5 font-display text-xs font-bold uppercase tracking-wide" :class="s.won ? 'text-accent' : 'text-ink-muted'">
+                    <Trophy v-if="s.won" :size="12" aria-hidden="true" />
+                    {{ s.label }}
+                  </span>
+                </td>
+                <td class="pb-1 pt-2.5 text-right font-display font-bold tabular-nums" :class="s.won ? 'text-accent' : 'text-ink-muted'">
+                  {{ s.totals?.points ?? 0 }}
+                </td>
+                <td />
+              </tr>
+              <tr v-for="p in s.players" :key="p.slot" class="border-t border-line/50">
+                <td class="py-1.5 pr-3 font-medium text-ink">{{ p.name }}</td>
+                <td class="py-1.5 pr-3 font-mono text-xs text-ink-muted">{{ p.club ?? '—' }}</td>
+                <td class="py-1.5 pr-3">
+                  <span class="flex flex-wrap gap-1">
+                    <span
+                      v-for="r in p.ranks"
+                      :key="r.key"
+                      class="rounded border border-line px-1 py-px text-[0.625rem] tabular-nums text-ink-muted"
+                    ><span class="text-ink-subtle">{{ r.key }}</span> {{ r.value }}</span>
+                    <span v-if="!p.ranks.length" class="text-ink-subtle">—</span>
+                  </span>
+                </td>
+                <td class="py-1.5 text-right font-semibold tabular-nums text-ink">{{ p.points }}</td>
+                <td class="py-1.5 pl-3 text-right tabular-nums text-ink-muted">{{ p.errors }}</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+
+        <ul v-if="warnings.length" data-testid="details-warnings" class="mt-5 space-y-1.5">
           <li
-            v-for="(warning, i) in derived.warnings"
+            v-for="(warning, i) in warnings"
             :key="i"
             class="flex items-start gap-2 rounded-lg border border-accent/35 bg-accent-soft px-3 py-2 text-xs text-accent"
           >

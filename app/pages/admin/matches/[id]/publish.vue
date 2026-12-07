@@ -4,7 +4,7 @@ import type { BreakInput, MatchConfig, MatchFormat, Side, Slot } from '~~/shared
 import type { MatchInfo, RenderRequest } from '~~/shared/publish'
 import type { ReelJob } from '~~/shared/reel'
 import { adjustCss } from '~~/shared/reel'
-import { ChevronDown, Clapperboard, Copy, Download, Eye, Film, Flag, Gauge, Image as ImageIcon, Palette, Redo2, RotateCcw, Scissors, Sliders, Type, Undo2, Zap } from '@lucide/vue'
+import { ChevronDown, Clapperboard, Copy, Download, Eye, Film, Flag, Gauge, Image as ImageIcon, LoaderCircle, Palette, Pause, Play, Redo2, RotateCcw, Scissors, Sliders, Trash2, Type, Undo2, Volume2, VolumeX, Zap } from '@lucide/vue'
 import { deriveMatch } from '~~/shared/badminton'
 import {
   buildEdit,
@@ -121,6 +121,51 @@ function onMeta() {
 }
 function seek(t: number) {
   if (player.value) player.value.currentTime = t
+}
+
+// The preview plays the SDR preview copy (tone-mapped exactly as the render
+// tone-maps the HDR source) drawn through the look's LUT: what the render makes.
+// The pipeline mounts this page out of sight and needs neither.
+if (!props.matchId) watch(source.cached, cached => cached && source.ensureProxy(), { immediate: true })
+const webgl = ref(true)
+const playing = ref(false)
+const muted = ref(false)
+function togglePlay() {
+  const v = player.value
+  if (!v) return
+  if (v.paused) v.play()
+  else v.pause()
+}
+function seekFromBar(event: MouseEvent) {
+  const box = (event.currentTarget as HTMLElement).getBoundingClientRect()
+  seek(((event.clientX - box.left) / box.width) * sourceDuration.value)
+}
+
+// --- look check: a few seconds rendered exactly like the film
+const lookSeconds = ref(5)
+const lookJob = useReelJob()
+const lookUrl = ref<string | null>(null)
+const lookError = ref<string | null>(null)
+async function renderLook() {
+  if (!videoId.value) return
+  lookError.value = null
+  lookUrl.value = null
+  try {
+    await source.upload()
+    const { job: started } = await $fetch<{ job: ReelJob }>('/api/publish/look', {
+      method: 'POST',
+      body: { matchId, videoId: videoId.value, at: now.value, seconds: lookSeconds.value, adjust: settings.value.adjust, crop: settings.value.crop },
+    })
+    const out = await lookJob.watch(started) as { name: string }
+    lookUrl.value = `/api/reel/media/out/${out.name}?v=${Date.now()}`
+  }
+  catch (cause) {
+    lookError.value = (cause as { data?: { statusMessage?: string } })?.data?.statusMessage ?? (cause instanceof Error ? cause.message : String(cause))
+  }
+}
+async function deleteLook() {
+  lookUrl.value = null
+  await $fetch('/api/publish/look', { method: 'DELETE', query: { matchId } }).catch(() => {})
 }
 
 // --- the edit
@@ -341,17 +386,22 @@ const heights = [null, 2160, 1440, 1080, 720] as const
       <section>
         <div class="relative aspect-video overflow-hidden rounded-xl border border-line bg-black">
           <video
-            v-if="source.url.value"
+            v-if="source.previewUrl.value"
             ref="player"
-            :src="source.url.value"
-            class="absolute inset-0 h-full w-full object-contain"
-            :style="{ filter: adjustCss(settings.adjust) || undefined }"
-            controls
+            :src="source.previewUrl.value"
+            class="absolute inset-0 h-full w-full cursor-pointer object-contain"
+            :class="webgl ? 'opacity-0' : ''"
+            :style="webgl ? undefined : { filter: adjustCss(settings.adjust) || undefined }"
+            :muted="muted"
             playsinline
+            @click="togglePlay"
+            @play="playing = true"
+            @pause="playing = false"
             @loadedmetadata="onMeta"
             @timeupdate="now = player?.currentTime ?? 0"
             @seeked="now = player?.currentTime ?? 0"
           />
+          <PublishLookCanvas v-if="source.previewUrl.value && webgl" :video="player" :adjust="settings.adjust" @unsupported="webgl = false" />
           <div v-else class="absolute inset-0 grid place-items-center p-6 text-center text-sm text-ink-subtle">
             Attach the original match file to edit and render.
           </div>
@@ -373,13 +423,22 @@ const heights = [null, 2160, 1440, 1080, 720] as const
         </div>
 
         <div class="mt-3 flex flex-wrap items-center gap-2">
+          <button v-if="source.previewUrl.value" type="button" class="btn btn-sm btn-ghost" :aria-label="playing ? 'Pause' : 'Play'" @click="togglePlay">
+            <Pause v-if="playing" :size="14" aria-hidden="true" /><Play v-else :size="14" aria-hidden="true" />
+          </button>
+          <button v-if="source.previewUrl.value" type="button" class="btn btn-sm btn-ghost" :aria-label="muted ? 'Unmute' : 'Mute'" @click="muted = !muted">
+            <VolumeX v-if="muted" :size="14" aria-hidden="true" /><Volume2 v-else :size="14" aria-hidden="true" />
+          </button>
+          <span v-if="source.proxyProgress.value !== null" class="text-[0.6875rem] text-ink-subtle">
+            Making the preview copy · {{ Math.round(source.proxyProgress.value * 100) }}% (until then the preview is the HDR file, brighter than the render)
+          </span>
           <span v-if="plan" class="ml-auto font-mono text-xs tabular-nums text-ink-subtle">
             {{ fmt(now) }} · output {{ fmt(plan.totalDuration) }}
           </span>
         </div>
 
         <!-- Timeline: kept segments, stings, set chapters -->
-        <div v-if="plan && sourceDuration" class="relative mt-3 h-8 overflow-hidden rounded bg-bg-deep" aria-hidden="true">
+        <div v-if="plan && sourceDuration" class="relative mt-3 h-8 cursor-pointer overflow-hidden rounded bg-bg-deep" aria-hidden="true" @click="seekFromBar">
           <div
             v-for="(s, i) in plan.segments"
             :key="i"
@@ -502,8 +561,37 @@ const heights = [null, 2160, 1440, 1080, 720] as const
         </div>
 
         <!-- Thumbnail -->
-        <div v-else-if="tab === 'look'" class="mt-5">
+        <div v-else-if="tab === 'look'" class="mt-5 flex flex-col gap-5">
           <AdminAdjustPanel v-model="settings.adjust" />
+          <p v-if="webgl" class="text-[0.6875rem] leading-relaxed text-ink-subtle">
+            The preview runs the render's own colour table on every frame, from the same SDR picture: what you see is what renders. Only sharpness is approximate.
+          </p>
+
+          <!-- A few seconds rendered exactly like the film, to check before the hour-long render. -->
+          <section class="rounded-xl border border-line p-3">
+            <p class="label">Check the render</p>
+            <div class="mt-2 flex flex-wrap items-center gap-2">
+              <select v-model.number="lookSeconds" class="field !w-auto !py-1 text-xs" aria-label="How long">
+                <option v-for="s in [3, 5, 10]" :key="s" :value="s">{{ s }} s</option>
+              </select>
+              <button type="button" class="btn btn-sm btn-primary" :disabled="lookJob.running.value || !source.precise.value" @click="renderLook">
+                <LoaderCircle v-if="lookJob.running.value" :size="13" class="animate-spin" aria-hidden="true" />
+                <Film v-else :size="13" aria-hidden="true" />
+                Render {{ lookSeconds }} s from {{ fmt(now) }}
+              </button>
+              <span v-if="lookJob.running.value" class="text-xs tabular-nums text-ink-subtle">{{ Math.round((lookJob.progress.value ?? 0) * 100) }}%</span>
+            </div>
+            <p v-if="lookError" class="mt-2 text-xs text-accent" role="alert">{{ lookError }}</p>
+            <div v-if="lookUrl" class="mt-3">
+              <video :src="lookUrl" class="aspect-video w-full rounded-lg bg-black" controls autoplay muted playsinline />
+              <div class="mt-2 flex items-center justify-between gap-2">
+                <span class="text-[0.6875rem] text-ink-subtle">Rendered exactly as the film will be.</span>
+                <button type="button" class="btn btn-sm btn-ghost" @click="deleteLook">
+                  <Trash2 :size="13" aria-hidden="true" /> Delete
+                </button>
+              </div>
+            </div>
+          </section>
         </div>
 
         <div v-else-if="tab === 'thumbnail'" class="mt-5 flex flex-col gap-4">

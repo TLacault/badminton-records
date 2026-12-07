@@ -1,4 +1,4 @@
-import type { MatchConfig, RallyInput } from './types'
+import type { BreakInput, MatchConfig, RallyInput } from './types'
 import { describe, expect, it } from 'vitest'
 import { deriveMatch } from './derive'
 import { matchStats, playerScoring } from './stats'
@@ -118,13 +118,29 @@ describe('matchStats', () => {
     expect(them.bestRun).toBe(2)
   })
 
-  it('counts closed breaks and ignores an open one', () => {
-    const derived = deriveMatch(CONFIG, log([{ winner: 1, by: P1 }]))
-    const stats = matchStats(derived, [
-      { idx: 0, startsAtSeconds: 10, endsAtSeconds: 70 },
-      { idx: 1, startsAtSeconds: 200, endsAtSeconds: null },
-    ])
-    expect(stats.breakSeconds).toBe(60)
+  it('takes breaks out of rally time, and counts only interval and set breaks as break time', () => {
+    // Sets to 5: interval at 3. Seven points, 20 s apart, a 10 s break before each.
+    const derived = deriveMatch(CONFIG, log(
+      Array.from({ length: 7 }, () => ({ winner: 1 as const, by: P1, seconds: 20 })),
+    ))
+    const breaks: BreakInput[] = Array.from({ length: 7 }, (_, i) => ({ idx: i, startsAtSeconds: i * 20, endsAtSeconds: i * 20 + 10 }))
+    breaks.push({ idx: 9, startsAtSeconds: 500, endsAtSeconds: null })
+    const stats = matchStats(derived, breaks, 5)
+
+    expect(stats.playedSeconds).toBe(70)
+    expect(stats.longestRally?.seconds).toBe(10)
+    // The 4th point (after 3–0, the interval) and the 6th (first of set 2).
+    expect(stats.breakSeconds).toBe(20)
+  })
+
+  it('counts a point credited to the losing side as that player\'s error', () => {
+    const derived = deriveMatch(CONFIG, log([
+      { winner: 1, by: P3 },
+      { winner: 1, by: P1 },
+    ]))
+    const rows = playerScoring(derived, SLOTS)
+    expect(rows.find(r => r.playerId === P3)).toMatchObject({ pointsScored: 0, errors: 1 })
+    expect(rows.find(r => r.playerId === P1)).toMatchObject({ pointsScored: 1, errors: 0 })
   })
 
   it('reports how many points were left without a scorer', () => {

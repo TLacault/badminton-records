@@ -25,7 +25,6 @@ const emit = defineEmits<{
   'set-scorer': [idx: number, playerId: string | null]
   'set-timestamp': [idx: number, seconds: number]
   delete: [idx: number]
-  'set-break-time': [idx: number, edge: 'start' | 'end', seconds: number]
   'delete-break': [idx: number]
 }>()
 
@@ -70,6 +69,16 @@ function rank(entry: Entry) {
  * likes with it. It chose oldest-first, which is the one order this list must
  * never be in.
  */
+/** A point plays from the end of the break tagged in front of it, not from the dead time. */
+function playFrom(state: RallyState | undefined): number | null {
+  if (!state) return null
+  let from = state.startsAtSeconds
+  for (const b of props.breaks) {
+    if (b.endsAtSeconds !== null && b.endsAtSeconds > from && b.endsAtSeconds < state.endsAtSeconds) from = b.endsAtSeconds
+  }
+  return from
+}
+
 const ordered = computed<Entry[]>(() => {
   const entries: Entry[] = [
     ...props.rallies.map(rally => ({
@@ -143,11 +152,10 @@ watch(() => props.currentIdx, async (idx) => {
 
 <template>
   <!--
-    h-full + flex so the panel fills its grid cell and the list takes whatever
-    height is left. A fixed max-height left the panel short, with dead space
-    below it on tall screens.
+    flex so the list takes whatever height is left; the page caps the panel at
+    the height of the video and its timeline.
   -->
-  <div class="flex h-full flex-col overflow-hidden rounded-2xl glass">
+  <div class="flex flex-col overflow-hidden rounded-2xl glass">
     <div class="flex shrink-0 items-center justify-between border-b border-line px-4 py-2.5">
       <span class="label !text-ink">Points</span>
       <div class="flex items-baseline gap-3">
@@ -172,6 +180,7 @@ watch(() => props.currentIdx, async (idx) => {
           :slot-to-player-id="slotToPlayerId"
           :flash="flashKey === entry.key"
           :current="currentIdx === entry.rally.idx"
+          :play-from="playFrom(stateByIdx.get(entry.rally.idx))"
           @seek="(s: number) => emit('seek', s)"
           @flip="(i: number) => emit('flip', i)"
           @toggle-let="(i: number) => emit('toggle-let', i)"
@@ -184,8 +193,6 @@ watch(() => props.currentIdx, async (idx) => {
           v-else
           :brk="entry.brk"
           :flash="flashKey === entry.key"
-          @seek="(s: number) => emit('seek', s)"
-          @set-time="(i: number, edge: 'start' | 'end', sec: number) => emit('set-break-time', i, edge, sec)"
           @delete="(i: number) => emit('delete-break', i)"
         />
       </template>

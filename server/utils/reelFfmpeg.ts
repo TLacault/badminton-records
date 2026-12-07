@@ -1,5 +1,5 @@
 import type { ReelClip, ReelProject, ReelSong } from '~~/shared/reel'
-import { activeClips, adjustFilter, FRAME_IN_SECONDS, outSeconds, SHORT_FRAME, showsScoreboard, songSpan } from '~~/shared/reel'
+import { activeClips, FRAME_IN_SECONDS, outSeconds, SHORT_FRAME, showsScoreboard, songSpan } from '~~/shared/reel'
 
 /**
  * The render, as an argv.
@@ -44,6 +44,8 @@ export interface RenderInputs {
    * (transparent 1920×1080), each held as long as that score stands; null = none.
    */
   scoreLists?: (string | null)[]
+  /** The look's ffmpeg chain (server/utils/look.ts lookFilter), '' = none. */
+  look?: string
   outputPath: string
 }
 
@@ -126,6 +128,7 @@ function videoChain(
   width: number,
   height: number,
   hdr = false,
+  look = '',
 ): string {
   const steps: string[] = ['setpts=PTS-STARTPTS']
   if (hdr) steps.push(HDR_TO_SDR)
@@ -139,8 +142,7 @@ function videoChain(
 
   const grade = GRADE_FILTERS[clip.grade]
   if (grade) steps.push(grade)
-  const adjust = adjustFilter(project.adjust)
-  if (adjust) steps.push(adjust)
+  if (look) steps.push(look)
 
   steps.push(
     `scale=${width}:${height}:force_original_aspect_ratio=increase`,
@@ -274,12 +276,12 @@ export function buildRenderPlan(inputs: RenderInputs): RenderPlan {
       args.push('-f', 'concat', '-safe', '0', '-i', list)
       const sb = index++
       filters.push(
-        `[${at}:v]${videoChain(clip, project, width, windowHeight, source.hdr)}[c${i}]`,
+        `[${at}:v]${videoChain(clip, project, width, windowHeight, source.hdr, inputs.look)}[c${i}]`,
         `[${sb}:v]scale=${width}:${windowHeight},format=rgba[s${i}]`,
         `[c${i}][s${i}]overlay=0:0:eof_action=repeat,format=yuv420p[${out}]`,
       )
     }
-    else filters.push(`[${at}:v]${videoChain(clip, project, width, windowHeight, source.hdr)}[${out}]`)
+    else filters.push(`[${at}:v]${videoChain(clip, project, width, windowHeight, source.hdr, inputs.look)}[${out}]`)
     if (portrait && frame) {
       // One looped input per clip, cut to its length: a single split frame
       // would buffer every picture until the last clip asks for it.

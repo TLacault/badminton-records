@@ -7,7 +7,15 @@ import { NO_ADJUST, readAdjust } from '../reel/adjust'
 /** Lengths of the rendered pieces; the compositions in brand/video/ are built to these. */
 export const INTRO_SECONDS = 6
 export const OUTRO_SECONDS = 15
-export const TRANSITION_SECONDS = 2
+export const TRANSITION_SECONDS = 4
+/**
+ * Where the cut sits inside a set sting (brand/video/transition.html: the ink
+ * covers the frame from 0.5 s, the card holds until 3.3 s). The 2 s of cover
+ * before the old 1 s cut point are taken from the set break, which is cut
+ * anyway, so the card stays up longer without hiding any play.
+ */
+export const STING_CUT_SECONDS = 3
+const STING_BREAK_SECONDS = STING_CUT_SECONDS - 1
 /** A point is seen landing before the board ticks. */
 export const SCORE_DELAY_SECONDS = 0.4
 /** A set end with no tagged break: the sting waits for the celebration. */
@@ -156,18 +164,26 @@ export function buildEdit(input: {
   const lastPoint = Math.max(...derived.rallyStates.map(r => shift(r.endsAtSeconds)))
   const end = Number.isFinite(lastPoint) ? lastPoint + END_TAIL_SECONDS : input.sourceDuration
   const to = Math.min(input.sourceDuration, settings.trimOut ?? end)
-  const cut = shifted.filter(b => !settings.keepBreaks.includes(b.idx))
+  // Set ends come first: a set break gives the sting's card its time.
+  const states = derived.rallyStates
+  const setEnds = derived.sets
+    .filter(s => s.complete && s.lastRallyIdx !== null)
+    .map(s => ({ set: s, at: shift(states.find(r => r.idx === s.lastRallyIdx)!.endsAtSeconds) }))
+    .filter(e => !states.find(r => r.idx === e.set.lastRallyIdx)!.endedMatch)
+  const nextPointEnd = (e: typeof setEnds[number]) => shift(states.find(r => r.idx === e.set.lastRallyIdx! + 1)?.endsAtSeconds ?? Infinity)
+  const cut = shifted
+    .filter(b => !settings.keepBreaks.includes(b.idx))
+    .map((b) => {
+      if (!settings.transitions || b.endsAtSeconds === null) return b
+      const isSetBreak = setEnds.some(e => b.startsAtSeconds >= e.at - 0.01 && b.endsAtSeconds! <= nextPointEnd(e))
+      return isSetBreak ? { ...b, startsAtSeconds: Math.min(b.startsAtSeconds + STING_BREAK_SECONDS, b.endsAtSeconds - 0.5) } : b
+    })
   const segments = to > from ? withoutBreaks({ from, to }, cut).filter(s => s.to - s.from > 0.05) : []
   const bodyDuration = segments.reduce((n, s) => n + s.to - s.from, 0)
   const out = (t: number) => toOutput(segments, t)
   const inBody = (t: number) => segments.some(s => t >= s.from && t < s.to)
 
   // --- stings: one per cut between kept segments, one per untagged set end
-  const states = derived.rallyStates
-  const setEnds = derived.sets
-    .filter(s => s.complete && s.lastRallyIdx !== null)
-    .map(s => ({ set: s, at: shift(states.find(r => r.idx === s.lastRallyIdx)!.endsAtSeconds) }))
-    .filter(e => !states.find(r => r.idx === e.set.lastRallyIdx)!.endedMatch)
 
   const transitions: Transition[] = []
   if (settings.transitions) {
@@ -181,12 +197,12 @@ export function buildEdit(input: {
       // The set this break closes: one whose last point lands at or before the gap
       // and whose next rally starts at or after it.
       const end = setEnds.find(e => !claimed.has(e.set.number) && e.at <= gapFrom + 0.01
-        && (states.find(r => r.idx === e.set.lastRallyIdx! + 1)?.endsAtSeconds ?? Infinity) + off >= gapTo)
+        && nextPointEnd(e) >= gapTo)
       // A break between points is a plain cut; only a set end gets the sting and its score.
       if (!end) continue
       claimed.add(end.set.number)
       transitions.push({
-        at: Math.max(0, out(gapTo) - TRANSITION_SECONDS / 2),
+        at: Math.max(0, out(gapTo) - STING_CUT_SECONDS),
         kind: 'set',
         setNumber: end.set.number,
         score: end.set.score,

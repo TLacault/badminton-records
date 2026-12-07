@@ -220,7 +220,7 @@ export default {
 
   adjust: {
     title: "Image",
-    hint: "Sur tout le film. L'aperçu est proche ; le rendu est exact.",
+    hint: "Sur tout le film. Double-clic sur un curseur pour le remettre à zéro.",
     reset: "Réinitialiser",
     exposure: "Luminosité",
     contrast: "Contraste",
@@ -229,6 +229,14 @@ export default {
     vibrance: "Vibrance",
     warmth: "Chaleur",
     sharpness: "Netteté",
+    highlights: "Hautes lumières",
+    shadows: "Ombres",
+    blacks: "Noirs",
+    tint: "Teinte",
+    hue: "Rotation des couleurs",
+    light: "Lumière",
+    colour: "Couleur",
+    detail: "Détail",
   },
   reel: {
     eyebrow: "Montage des temps forts",

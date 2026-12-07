@@ -104,7 +104,7 @@
   // The family kit (brand/families/build.sh): its background and logo, in its colour.
   document.querySelectorAll("img[data-family]").forEach(function (img) { img.src = "assets/" + (v.family || "tournois") + "/" + img.dataset.family; });
   const details = String(v.details ?? "0") === "1";
-  // The word under the brand names the film: SHORTS for a Short.
+  // The word under the brand names the film: HIGHLIGHTS, Shorts included.
   const word = String(v.highlights ?? "").trim();
   if (word) {
     document.getElementById("hl-text").textContent = word;

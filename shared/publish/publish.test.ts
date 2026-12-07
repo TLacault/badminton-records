@@ -19,6 +19,7 @@ import {
   linkFullMatch,
   readSettings,
   toOutput,
+  STING_CUT_SECONDS,
   TRANSITION_SECONDS,
   validChapters,
 } from '.'
@@ -77,9 +78,10 @@ describe('buildEdit', () => {
     const plan = buildEdit({ derived, breaks, sourceDuration: 160, settings: defaultSettings() })
 
     // The last point lands at 150: the film stops 3 s later, not at the end of the file.
-    expect(plan.segments).toEqual([{ from: 0, to: 32 }, { from: 88, to: 153 }])
-    expect(plan.bodyDuration).toBe(97)
-    expect(plan.transitions[0]).toMatchObject({ kind: 'set', setNumber: 1, score: [3, 0], at: 32 - TRANSITION_SECONDS / 2 })
+    // The set break keeps its first 2 s, under the sting's card.
+    expect(plan.segments).toEqual([{ from: 0, to: 34 }, { from: 88, to: 153 }])
+    expect(plan.bodyDuration).toBe(99)
+    expect(plan.transitions[0]).toMatchObject({ kind: 'set', setNumber: 1, score: [3, 0], at: 34 - STING_CUT_SECONDS })
     // Set 2 ends at 120 with no break: an overlaid sting, no cut.
     expect(plan.transitions[1]).toMatchObject({ kind: 'set', setNumber: 2, score: [0, 3] })
     expect(plan.transitions).toHaveLength(2)
@@ -151,8 +153,8 @@ describe('buildEdit', () => {
     const plan = buildEdit({ derived, breaks, sourceDuration: 160, settings: defaultSettings() })
     expect(plan.chapters.map(c => c.title)).toEqual(['Set 1', 'Set 2', 'Set 3', 'Fin du match'])
     expect(plan.chapters[0]!.at).toBe(0)
-    expect(plan.chapters[1]!.at).toBe(INTRO_SECONDS + 32)
-    expect(plan.totalDuration).toBe(INTRO_SECONDS + 97 + 15)
+    expect(plan.chapters[1]!.at).toBe(INTRO_SECONDS + 34)
+    expect(plan.totalDuration).toBe(INTRO_SECONDS + 99 + 15)
   })
 
   it('reads partial saved settings', () => {
@@ -250,10 +252,17 @@ describe('picture adjust', async () => {
     expect(adjustCss(null)).toBe('')
     expect(readAdjust({ exposure: 5, sharpness: -1, warmth: 'x' })).toMatchObject({ exposure: 1, sharpness: 0, warmth: 0 })
   })
-  it('maps the sliders onto ffmpeg', () => {
-    expect(adjustFilter({ exposure: 0.2, contrast: 0, midtones: 0, saturation: 0.3, vibrance: 0.5, warmth: 1, sharpness: 0.5 }))
-      .toBe('eq=saturation=1.3,lutyuv=y=maxval+(val-maxval)*0.92:u=(minval+maxval)/2+(val-(minval+maxval)/2)*0.92:v=(minval+maxval)/2+(val-(minval+maxval)/2)*0.92,vibrance=intensity=0.5,colortemperature=temperature=5000,unsharp=5:5:0.75')
-    expect(adjustFilter({ ...NO_ADJUST_FOR_TEST, exposure: -0.5 })).toBe('lutyuv=y=minval+(val-minval)*0.8:u=(minval+maxval)/2+(val-(minval+maxval)/2)*0.8:v=(minval+maxval)/2+(val-(minval+maxval)/2)*0.8')
+  it('runs the colour through the look\'s LUT in BT.709, sharpening first', () => {
+    expect(adjustFilter({ ...NO_ADJUST_FOR_TEST, sharpness: 0.5 })).toBe('unsharp=5:5:0.75')
+    expect(adjustFilter({ ...NO_ADJUST_FOR_TEST, exposure: -0.5, sharpness: 0.5 }, '/c/look.cube'))
+      .toBe('unsharp=5:5:0.75,scale=in_color_matrix=bt709:in_range=tv:out_range=pc,format=gbrp16le,lut3d=file=\'/c/look.cube\':interp=trilinear,scale=in_range=pc:out_color_matrix=bt709:out_range=tv,format=yuv420p')
+  })
+  it('grades a pixel: neutral is the identity, luminosity down lays black over it', async () => {
+    const { gradePixel, lutData, LUT_SIZE } = await import('../reel/adjust')
+    expect(gradePixel(NO_ADJUST_FOR_TEST, [0.2, 0.5, 0.9])).toEqual([0.2, 0.5, 0.9])
+    gradePixel({ ...NO_ADJUST_FOR_TEST, exposure: -0.5 }, [1, 0.5, 0]).forEach((v, i) => expect(v).toBeCloseTo([0.8, 0.4, 0][i]!))
+    // Red fastest: entry 1 is (1/32, 0, 0).
+    expect(lutData(NO_ADJUST_FOR_TEST)[3]).toBeCloseTo(1 / (LUT_SIZE - 1))
   })
   it('older settings read with no correction', () => {
     expect(readSettings({}).adjust.exposure).toBe(0)
