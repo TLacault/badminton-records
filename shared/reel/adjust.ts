@@ -233,3 +233,20 @@ export function adjustCss(raw: Adjust | null | undefined): string {
   if (a.warmth < 0) parts.push(`hue-rotate(${r(-a.warmth * 12)}deg)`, `saturate(${r(1 - a.warmth * 0.1)})`)
   return parts.join(' ')
 }
+
+/** The ready-made looks offered beside the admin's own (look_presets). */
+export const LOOK_PRESETS: { id: string, name: string, adjust: Partial<Adjust> }[] = [
+  { id: 'bright-hall', name: 'Hall too bright', adjust: { exposure: -0.25, highlights: -0.6, contrast: 0.1, vibrance: 0.1 } },
+  { id: 'dark-hall', name: 'Hall too dark', adjust: { exposure: 0.2, shadows: 0.45, midtones: 0.2, blacks: -0.1 } },
+  { id: 'punchy', name: 'Punchy', adjust: { contrast: 0.25, saturation: 0.15, vibrance: 0.3, blacks: -0.15, sharpness: 0.3 } },
+  { id: 'clean', name: 'Clean', adjust: { midtones: 0.1, highlights: -0.15, vibrance: 0.2, sharpness: 0.25 } },
+  { id: 'cinema', name: 'Cinematic', adjust: { contrast: 0.2, highlights: -0.3, blacks: -0.3, saturation: -0.15, warmth: 0.12 } },
+  { id: 'warm-wood', name: 'Warm wood', adjust: { warmth: 0.35, vibrance: 0.15, contrast: 0.1 } },
+  { id: 'led-fix', name: 'Cold LEDs', adjust: { warmth: 0.25, tint: 0.15, vibrance: 0.1 } },
+  { id: 'green-fix', name: 'Green cast', adjust: { tint: 0.35, warmth: 0.05 } },
+  { id: 'faded', name: 'Faded', adjust: { blacks: 0.4, contrast: -0.15, saturation: -0.2, warmth: 0.08 } },
+  { id: 'mono', name: 'Black & white', adjust: { saturation: -1, contrast: 0.25, blacks: -0.2 } },
+]
+
+/** Same look, slider for slider (to two decimals). */
+export const sameAdjust = (a: Adjust, b: Adjust) => ADJUST_KEYS.every(k => Math.abs(a[k] - b[k]) < 0.005)

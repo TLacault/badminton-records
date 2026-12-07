@@ -73,6 +73,27 @@ export type Database = {
         }
         Relationships: []
       }
+      look_presets: {
+        Row: {
+          adjust: Json
+          created_at: string
+          id: string
+          name: string
+        }
+        Insert: {
+          adjust: Json
+          created_at?: string
+          id?: string
+          name: string
+        }
+        Update: {
+          adjust?: Json
+          created_at?: string
+          id?: string
+          name?: string
+        }
+        Relationships: []
+      }
       match_breaks: {
         Row: {
           ends_at_seconds: number | null

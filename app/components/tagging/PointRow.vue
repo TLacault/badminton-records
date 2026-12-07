@@ -67,7 +67,7 @@ function commitTime(event: Event, rally: RallyInput) {
     while the mouse is somewhere in the list.
   -->
   <li
-    class="flex cursor-pointer items-center gap-2 rounded-lg border-b border-line px-1 py-1.5 text-xs transition-colors duration-150 hover:bg-accent-soft"
+    class="flex cursor-pointer items-center gap-2 rounded-lg px-1 py-1.5 text-xs transition-colors duration-150 hover:bg-accent-soft"
     :class="[
       flash ? 'point-flash' : '',
       current ? 'bg-accent-soft shadow-[inset_2px_0_0_var(--ui-accent)]' : '',

@@ -44,8 +44,9 @@ function pick(slot: Slot) {
 </script>
 
 <template>
-  <div class="absolute inset-0 z-30 grid place-items-center bg-black/45 p-4 backdrop-blur-[2px]" @click.self="emit('close')">
-    <div data-testid="serve-prompt" @click.stop class="w-full max-w-sm rounded-2xl p-4 glass" role="dialog" :aria-label="`Set ${setNumber} serve`">
+  <!-- The stage's overlay layer is pointer-events-none: this one takes them back, and keeps them from the player. -->
+  <div class="pointer-events-auto absolute inset-0 z-30 grid place-items-center bg-black/60 p-4" @pointerdown.stop @click.self="emit('close')">
+    <div data-testid="serve-prompt" class="w-full max-w-sm rounded-2xl border border-line-strong bg-bg p-4 shadow-2xl" role="dialog" @click.stop :aria-label="`Set ${setNumber} serve`">
       <div class="flex items-center justify-between">
         <p class="label !text-ink">Set {{ setNumber }} · {{ server === null ? 'who serves?' : 'who receives?' }}</p>
         <button type="button" class="text-ink-subtle hover:text-ink" title="Skip" @click="emit('close')">

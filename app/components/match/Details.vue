@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import type { BreakInput, DerivedMatch, MatchFormat, WarningCode } from '~~/shared/badminton'
 import type { PlayerInfoSource } from '~/utils/players'
-import { ChevronDown, Eye, TriangleAlert, Trophy } from '@lucide/vue'
+import { ChevronDown, Eye, Star, TriangleAlert, Trophy } from '@lucide/vue'
 import { matchStats, playerScoring } from '~~/shared/badminton'
 import { clubName } from '~~/shared/publish'
 import { clubTag } from '~/utils/players'
@@ -101,6 +101,58 @@ const facts = computed(() => {
  * scores and both drop back to 0 at a set's end. Lets move nothing, so they
  * are left out of the x axis.
  */
+/** Stairs (each point a step) or a curve; highlights as stars. Remembered on this device. */
+const curve = ref(false)
+const showStars = ref(true)
+onMounted(() => {
+  curve.value = localStorage.getItem('details-graph-curve') === '1'
+  showStars.value = localStorage.getItem('details-graph-stars') !== '0'
+})
+watch(curve, v => localStorage.setItem('details-graph-curve', v ? '1' : '0'))
+watch(showStars, v => localStorage.setItem('details-graph-stars', v ? '1' : '0'))
+
+const r1 = (n: number) => Math.round(n * 10) / 10
+
+function stepPath(pts: [number, number][]): string {
+  return pts.map(([px, py], i) => (i ? `H${r1(px)}V${r1(py)}` : `M${r1(px)},${r1(py)}`)).join('')
+}
+
+/**
+ * Monotone cubic (Fritsch–Carlson): a score never goes down, and an ordinary
+ * smoothing would overshoot and dip.
+ */
+function smoothPath(all: [number, number][]): string {
+  // Through the points where this side scored (and the set's ends): the
+  // plateaus while the other side scores are what makes a line look like stairs.
+  const pts = all.filter((p, i) => i === 0 || i === all.length - 1 || p[1] !== all[i - 1]![1])
+  const n = pts.length
+  if (n < 3) return stepPath(pts)
+  const d = pts.slice(1).map(([px, py], i) => (py - pts[i]![1]) / (px - pts[i]![0]))
+  const m = pts.map((_, i) => (i === 0 ? d[0]! : i === n - 1 ? d[n - 2]! : d[i - 1]! * d[i]! <= 0 ? 0 : (d[i - 1]! + d[i]!) / 2))
+  for (let i = 0; i < n - 1; i++) {
+    if (d[i] === 0) {
+      m[i] = 0
+      m[i + 1] = 0
+      continue
+    }
+    const a = m[i]! / d[i]!
+    const b = m[i + 1]! / d[i]!
+    const h = a * a + b * b
+    if (h > 9) {
+      m[i] = (3 / Math.sqrt(h)) * a * d[i]!
+      m[i + 1] = (3 / Math.sqrt(h)) * b * d[i]!
+    }
+  }
+  let path = `M${r1(pts[0]![0])},${r1(pts[0]![1])}`
+  for (let i = 0; i < n - 1; i++) {
+    const [x0, y0] = pts[i]!
+    const [x1, y1] = pts[i + 1]!
+    const t = (x1 - x0) / 3
+    path += `C${r1(x0 + t)},${r1(y0 + m[i]! * t)} ${r1(x1 - t)},${r1(y1 - m[i + 1]! * t)} ${r1(x1)},${r1(y1)}`
+  }
+  return path
+}
+
 const W = 600
 const H = 150
 const PAD = { top: 18, right: 8, bottom: 16, left: 22 }
@@ -113,23 +165,31 @@ const graph = computed(() => {
   const x = (i: number) => PAD.left + i * step
   const y = (v: number) => H - PAD.bottom - (v / top) * (H - PAD.top - PAD.bottom)
 
-  const paths: [string, string] = ['', '']
+  // Per set and side, the score after each point: [x, y] in the viewBox.
+  const lines: [number, number][][][] = []
   const sets: { number: number, x0: number, x1: number, score: string, won: 1 | 2 | null }[] = []
+  const stars: { x: number, y: number, side: 0 | 1 }[] = []
   points.forEach((r, i) => {
     const first = i === 0 || points[i - 1]!.setNumber !== r.setNumber
-    if (first) sets.push({ number: r.setNumber, x0: x(i), x1: x(i), score: '', won: null })
-    for (const side of [0, 1] as const) {
-      if (first) paths[side] += `M${x(i)},${y(r.scoreBefore[side])}`
-      paths[side] += `H${x(i + 1)}V${y(r.scoreAfter[side])}`
+    if (first) {
+      sets.push({ number: r.setNumber, x0: x(i), x1: x(i), score: '', won: null })
+      lines.push([0, 1].map(side => [[x(i), y(r.scoreBefore[side]!)]]))
     }
     const set = sets[sets.length - 1]!
+    for (const side of [0, 1] as const) lines[lines.length - 1]![side]!.push([x(i + 1), y(r.scoreAfter[side])])
     set.x1 = x(i + 1)
     set.score = `${r.scoreAfter[0]}–${r.scoreAfter[1]}`
+    if (r.isHighlight) {
+      const side = r.scoreAfter[0] > r.scoreBefore[0] ? 0 : 1
+      stars.push({ x: x(i + 1), y: y(r.scoreAfter[side]), side })
+    }
   })
+  const draw = curve.value ? smoothPath : stepPath
+  const paths = [0, 1].map(side => lines.map(set => draw(set[side]!)).join('')) as [string, string]
   for (const set of sets) set.won = stats.value?.sets.find(s => s.number === set.number)?.winnerSide ?? null
 
   const ticks = [0, Math.round(top / 2), top]
-  return { points, paths, sets, ticks, x, y, step }
+  return { points, paths, sets, stars, ticks, x, y, step }
 })
 
 const hover = ref<number | null>(null)
@@ -183,9 +243,32 @@ const TH = 'pb-1.5 font-display text-[0.625rem] font-semibold uppercase tracking
       <div :class="revealed ? '' : 'pointer-events-none select-none blur-md'">
         <!-- Score flow: two step lines, one per side, restarting each set. -->
         <figure v-if="graph" data-testid="score-graph" class="border-t border-line pt-4">
-          <div class="mb-2 flex items-center gap-4 text-xs text-ink-muted">
+          <div class="mb-2 flex flex-wrap items-center gap-4 text-xs text-ink-muted">
             <span class="flex items-center gap-1.5"><span class="h-0.5 w-4 rounded bg-accent" aria-hidden="true" />{{ sideLabels[1] ?? 'Us' }}</span>
             <span class="flex items-center gap-1.5"><span class="h-0.5 w-4 rounded bg-ink-muted" aria-hidden="true" />{{ sideLabels[2] ?? 'Opponents' }}</span>
+            <div class="ml-auto flex items-center gap-1">
+              <div class="flex rounded-md border border-line p-0.5" role="group" aria-label="Line shape">
+                <button
+                  v-for="opt in [{ v: false, label: 'Steps' }, { v: true, label: 'Curve' }]"
+                  :key="opt.label"
+                  type="button"
+                  class="rounded px-2 py-0.5 text-[0.6875rem] transition-colors duration-150"
+                  :class="curve === opt.v ? 'bg-panel-strong text-ink' : 'text-ink-subtle hover:text-ink'"
+                  :aria-pressed="curve === opt.v"
+                  @click="curve = opt.v"
+                >{{ opt.label }}</button>
+              </div>
+              <button
+                type="button"
+                class="flex items-center gap-1 rounded-md border px-2 py-[3px] text-[0.6875rem] transition-colors duration-150"
+                :class="showStars ? 'border-accent/40 text-accent' : 'border-line text-ink-subtle hover:text-ink'"
+                :aria-pressed="showStars"
+                title="Mark the highlights on the lines"
+                @click="showStars = !showStars"
+              >
+                <Star :size="11" :fill="showStars ? 'currentColor' : 'none'" aria-hidden="true" /> Highlights
+              </button>
+            </div>
           </div>
           <div class="relative">
             <svg
@@ -231,6 +314,20 @@ const TH = 'pb-1.5 font-display text-[0.625rem] font-semibold uppercase tracking
               </g>
               <path :d="graph.paths[1]" fill="none" class="text-ink-muted" stroke="currentColor" stroke-width="2" stroke-linejoin="round" />
               <path :d="graph.paths[0]" fill="none" class="text-accent" stroke="currentColor" stroke-width="2" stroke-linejoin="round" />
+              <g v-if="showStars">
+                <text
+                  v-for="(st, i) in graph.stars"
+                  :key="i"
+                  :x="st.x"
+                  :y="st.y + 3.5"
+                  text-anchor="middle"
+                  class="text-[11px]"
+                  :class="st.side === 0 ? 'fill-accent' : 'fill-ink'"
+                  stroke="var(--ui-bg, #000)"
+                  stroke-width="2.5"
+                  paint-order="stroke"
+                >★</text>
+              </g>
               <line
                 v-if="hovered"
                 :x1="hovered.x"

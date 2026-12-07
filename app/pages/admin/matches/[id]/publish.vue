@@ -562,7 +562,7 @@ const heights = [null, 2160, 1440, 1080, 720] as const
 
         <!-- Thumbnail -->
         <div v-else-if="tab === 'look'" class="mt-5 flex flex-col gap-5">
-          <AdminAdjustPanel v-model="settings.adjust" />
+          <AdminLookPresets v-model="settings.adjust" />
           <p v-if="webgl" class="text-[0.6875rem] leading-relaxed text-ink-subtle">
             The preview runs the render's own colour table on every frame, from the same SDR picture: what you see is what renders. Only sharpness is approximate.
           </p>
