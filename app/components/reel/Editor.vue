@@ -6,7 +6,7 @@ import type { ReelBrand, ReelClip, ReelJob, ReelProject, ReelSong, TimelinePiece
 import { ClipboardPaste, Keyboard, Copy, CopyPlus, Gauge, Image as ImageIcon, Music, Pause, Play, Redo2, RotateCcw, Scissors, Sliders, Smartphone, Sparkles, MoveHorizontal, SquareSplitHorizontal, Trash2, Undo2, ZoomIn, ZoomOut } from '@lucide/vue'
 import ReelGuide from './Guide.vue'
 import { deriveMatch } from '~~/shared/badminton'
-import { boardAt, boardChanges, boardKey, cardText, clipDescription, clipEditMap, clipTitle, defaultThumbnailLines, defaultTitle, FAMILIES, familyOf, matchResult, sideName, SITE_URL } from '~~/shared/publish'
+import { boardAt, boardChanges, boardKey, cardText, clipDescription, clipEditMap, clipTitle, defaultThumbnailLines, defaultTitle, FAMILIES, familyOf, matchResult, readSettings, sideName, SITE_URL } from '~~/shared/publish'
 import {
   clipFromRally,
   clipId,
@@ -18,6 +18,7 @@ import {
   SPEEDS,
   splitClip,
   trimClip,
+  isNeutral,
   bookendSeconds,
   DEFAULT_LEAD_SECONDS,
   DEFAULT_TAIL_SECONDS,
@@ -111,13 +112,17 @@ onMounted(() => {
   // was named after the YouTube title).
   const generated = [title, project.value.matchTitle, ...(['Highlights', 'Shorts', 'Edit'] as const).map(f => clipTitle(info.value!, family.value!.id, f))]
   const untouched = !project.value.clips.length || generated.includes(project.value.name)
-  if (project.value.orientation !== props.orientation || project.value.videoId !== m.youtube_video_id || project.value.matchTitle !== title || (untouched && project.value.name !== name)) {
+  // The YouTube version's look is the match's look: the highlights and the Short take it too.
+  const ytLook = readSettings(m.publish_settings).adjust
+  const adjust = isNeutral(ytLook) ? project.value.adjust : ytLook
+  if (project.value.orientation !== props.orientation || project.value.videoId !== m.youtube_video_id || project.value.matchTitle !== title || (untouched && project.value.name !== name) || JSON.stringify(adjust) !== JSON.stringify(project.value.adjust)) {
     project.value = {
       ...project.value,
       videoId: m.youtube_video_id,
       matchTitle: title,
       orientation: props.orientation,
       name: untouched ? name : project.value.name,
+      adjust,
     }
   }
 })
