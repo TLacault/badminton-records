@@ -222,17 +222,26 @@ export function useTaggingSession(
    */
   function endBreak(atSeconds: number) {
     const open = openBreakFor(atSeconds)
-    const startsAtSeconds = open ? open.startsAtSeconds : lastStopBefore(atSeconds)
+    // A break already tagged in this gap (no point since) was a first guess:
+    // the new press replaces it, keeping its start. Only the last press counts.
+    const rallyStop = rallies.value.reduce((stop, r) => (r.endedAtSeconds < atSeconds && r.endedAtSeconds > stop ? r.endedAtSeconds : stop), 0)
+    const stale = open
+      ? []
+      : breaks.value.filter(b => b.endsAtSeconds !== null && b.startsAtSeconds >= rallyStop && b.endsAtSeconds <= atSeconds)
+    const startsAtSeconds = open
+      ? open.startsAtSeconds
+      : stale.length ? Math.min(...stale.map(b => b.startsAtSeconds)) : lastStopBefore(atSeconds)
     if (atSeconds - startsAtSeconds < MIN_BREAK_SECONDS) return
 
-    // Breaks stay in video order, like the rally log: `mutate` renumbers from
-    // position, and the timeline draws them in the order it is given.
-    const at = open
-      ? breaks.value.indexOf(open)
-      : breaks.value.findIndex(b => b.startsAtSeconds > startsAtSeconds)
-    const position = at === -1 ? breaks.value.length : at
-
+    let position = 0
     mutate(() => {
+      if (stale.length) breaks.value = breaks.value.filter(b => !stale.includes(b))
+      // Breaks stay in video order, like the rally log: `mutate` renumbers from
+      // position, and the timeline draws them in the order it is given.
+      const at = open
+        ? breaks.value.indexOf(open)
+        : breaks.value.findIndex(b => b.startsAtSeconds > startsAtSeconds)
+      position = at === -1 ? breaks.value.length : at
       if (open) open.endsAtSeconds = atSeconds
       else breaks.value.splice(position, 0, { idx: 0, startsAtSeconds, endsAtSeconds: atSeconds })
     })
