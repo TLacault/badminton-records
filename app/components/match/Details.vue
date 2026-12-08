@@ -53,6 +53,7 @@ const sides = computed(() => {
       label: props.sideLabels[side] ?? (i === 0 ? 'Us' : 'Opponents'),
       totals: stats.value?.sides[i] ?? null,
       won: props.derived?.matchWinnerSide === side,
+      setsWon: stats.value?.sets.filter(s => s.winnerSide === side).length ?? 0,
       players: group
         .filter(slot => props.names[slot])
         .map((slot) => {
@@ -70,6 +71,8 @@ const sides = computed(() => {
             ].filter(r => r.value),
             points: row?.pointsScored ?? 0,
             errors: row?.errors ?? 0,
+            share: row?.shareOfSide ?? 0,
+            highlights: row?.highlights ?? 0,
           }
         }),
     }
@@ -94,6 +97,22 @@ const facts = computed(() => {
     { key: 'breaks', label: 'Breaks', value: clock(s.breakSeconds) },
     { key: 'lets', label: 'Lets', value: String(s.lets) },
   ]
+})
+
+/** Side against side, one bar each: the share of the two totals is the split. */
+const versus = computed(() => {
+  const s = stats.value
+  if (!s) return []
+  const errors = (side: 1 | 2) => sides.value[side - 1]!.players.reduce((n, p) => n + p.errors, 0)
+  return [
+    { key: 'points', label: 'Points won', a: s.sides[0].points, b: s.sides[1].points },
+    { key: 'run', label: 'Best run', a: s.sides[0].bestRun, b: s.sides[1].bestRun },
+    { key: 'serve', label: 'Won on serve', a: s.sides[0].wonOnServe, b: s.sides[1].wonOnServe },
+    { key: 'errors', label: 'Errors', a: errors(1), b: errors(2) },
+    { key: 'highlights', label: 'Highlights', a: s.sides[0].highlights, b: s.sides[1].highlights },
+  ].filter(m => m.key !== 'highlights' || m.a + m.b > 0)
+    // Fewer errors is the better side.
+    .map(m => ({ ...m, split: m.a + m.b ? (m.a / (m.a + m.b)) * 100 : 50, ahead: m.a === m.b ? 0 : (m.a > m.b) !== (m.key === 'errors') ? 1 : 2 }))
 })
 
 /**
@@ -153,15 +172,25 @@ function smoothPath(all: [number, number][]): string {
   return path
 }
 
-const W = 600
-const H = 150
-const PAD = { top: 18, right: 8, bottom: 16, left: 22 }
+/** Narrower drawing on a phone, so the labels and lines keep a readable size. */
+const W = ref(600)
+onMounted(() => {
+  const narrow = matchMedia('(max-width: 639px)')
+  const fit = () => (W.value = narrow.matches ? 340 : 600)
+  fit()
+  narrow.addEventListener('change', fit)
+  onBeforeUnmount(() => narrow.removeEventListener('change', fit))
+})
+const H = 210
+const PAD = { top: 40, right: 10, bottom: 22, left: 22 }
+/** The lead lane under the axis: who was ahead between each point. */
+const LANE = 5
 
 const graph = computed(() => {
   const points = (props.derived?.rallyStates ?? []).filter(r => !r.isLet)
   if (!points.length) return null
   const top = Math.max(...points.map(r => Math.max(...r.scoreAfter)), 1)
-  const step = (W - PAD.left - PAD.right) / points.length
+  const step = (W.value - PAD.left - PAD.right) / points.length
   const x = (i: number) => PAD.left + i * step
   const y = (v: number) => H - PAD.bottom - (v / top) * (H - PAD.top - PAD.bottom)
 
@@ -169,7 +198,10 @@ const graph = computed(() => {
   const lines: [number, number][][][] = []
   const sets: { number: number, x0: number, x1: number, score: string, won: 1 | 2 | null }[] = []
   const stars: { x: number, y: number, side: 0 | 1 }[] = []
+  const lead: { x: number, w: number, side: 0 | 1 }[] = []
   points.forEach((r, i) => {
+    const [a, b] = r.scoreAfter
+    if (a !== b && !r.endedSet) lead.push({ x: x(i + 1), w: step, side: a > b ? 0 : 1 })
     const first = i === 0 || points[i - 1]!.setNumber !== r.setNumber
     if (first) {
       sets.push({ number: r.setNumber, x0: x(i), x1: x(i), score: '', won: null })
@@ -186,10 +218,20 @@ const graph = computed(() => {
   })
   const draw = curve.value ? smoothPath : stepPath
   const paths = [0, 1].map(side => lines.map(set => draw(set[side]!)).join('')) as [string, string]
+  // The same lines closed down to the axis, for the fills.
+  const base = r1(y(0))
+  const areas = [0, 1].map(side => lines.map((set) => {
+    const pts = set[side]!
+    return `${draw(pts)}V${base}H${r1(pts[0]![0])}Z`
+  }).join('')) as [string, string]
+  const ends = lines.flatMap((set, i) => [0, 1].map((side) => {
+    const [ex, ey] = set[side]!.at(-1)!
+    return { key: `${i}-${side}`, x: ex, y: ey, side: side as 0 | 1 }
+  }))
   for (const set of sets) set.won = stats.value?.sets.find(s => s.number === set.number)?.winnerSide ?? null
 
   const ticks = [0, Math.round(top / 2), top]
-  return { points, paths, sets, stars, ticks, x, y, step }
+  return { points, paths, areas, ends, lead, sets, stars, ticks, x, y, step }
 })
 
 const hover = ref<number | null>(null)
@@ -201,7 +243,7 @@ const hovered = computed(() => {
   const winner = r.scoreAfter[0] > r.scoreBefore[0] ? 1 : 2
   return {
     x: g.x(hover.value + 1),
-    left: `${(g.x(hover.value + 1) / W) * 100}%`,
+    left: `${(g.x(hover.value + 1) / W.value) * 100}%`,
     text: `S${r.setNumber} · ${r.scoreAfter[0]}–${r.scoreAfter[1]}`,
     who: props.sideLabels[winner] ?? '',
   }
@@ -211,20 +253,21 @@ function onMove(event: PointerEvent) {
   const g = graph.value
   if (!g) return
   const box = (event.currentTarget as SVGElement).getBoundingClientRect()
-  const vx = ((event.clientX - box.left) / box.width) * W
+  const vx = ((event.clientX - box.left) / box.width) * W.value
   hover.value = Math.min(g.points.length - 1, Math.max(0, Math.floor((vx - PAD.left) / g.step)))
 }
 
-const TH = 'pb-1.5 font-display text-[0.625rem] font-semibold uppercase tracking-[0.1em] text-ink-subtle'
+/** Draw the lines again each time the panel is opened or the shape switched. */
+const drawKey = computed(() => `${open.value}-${curve.value}-${props.revealed}`)
 </script>
 
 <template>
-  <section data-testid="match-details" class="relative overflow-hidden rounded-2xl p-5 glass sm:p-6">
+  <section data-testid="match-details" class="details relative overflow-hidden rounded-2xl glass">
     <h2>
       <button
         type="button"
         data-testid="details-toggle"
-        class="-m-1 flex w-full items-center gap-2 p-1 text-left"
+        class="flex w-full items-center gap-2 px-5 py-4 text-left sm:px-6"
         :aria-expanded="open"
         aria-controls="match-details-body"
         @click="open = !open"
@@ -239,193 +282,293 @@ const TH = 'pb-1.5 font-display text-[0.625rem] font-semibold uppercase tracking
       </button>
     </h2>
 
-    <div v-show="open" id="match-details-body" class="relative mt-4">
+    <div v-show="open" id="match-details-body" class="relative">
       <div :class="revealed ? '' : 'pointer-events-none select-none blur-md'">
-        <!-- Score flow: two step lines, one per side, restarting each set. -->
-        <figure v-if="graph" data-testid="score-graph" class="border-t border-line pt-4">
-          <div class="mb-2 flex flex-wrap items-center gap-4 text-xs text-ink-muted">
-            <span class="flex items-center gap-1.5"><span class="h-0.5 w-4 rounded bg-accent" aria-hidden="true" />{{ sideLabels[1] ?? 'Us' }}</span>
-            <span class="flex items-center gap-1.5"><span class="h-0.5 w-4 rounded bg-ink-muted" aria-hidden="true" />{{ sideLabels[2] ?? 'Opponents' }}</span>
-            <div class="ml-auto flex items-center gap-1">
-              <div class="flex rounded-md border border-line p-0.5" role="group" aria-label="Line shape">
-                <button
-                  v-for="opt in [{ v: false, label: 'Steps' }, { v: true, label: 'Curve' }]"
-                  :key="opt.label"
-                  type="button"
-                  class="rounded px-2 py-0.5 text-[0.6875rem] transition-colors duration-150"
-                  :class="curve === opt.v ? 'bg-panel-strong text-ink' : 'text-ink-subtle hover:text-ink'"
-                  :aria-pressed="curve === opt.v"
-                  @click="curve = opt.v"
-                >{{ opt.label }}</button>
-              </div>
-              <button
-                type="button"
-                class="flex items-center gap-1 rounded-md border px-2 py-[3px] text-[0.6875rem] transition-colors duration-150"
-                :class="showStars ? 'border-accent/40 text-accent' : 'border-line text-ink-subtle hover:text-ink'"
-                :aria-pressed="showStars"
-                title="Mark the highlights on the lines"
-                @click="showStars = !showStars"
-              >
-                <Star :size="11" :fill="showStars ? 'currentColor' : 'none'" aria-hidden="true" /> Highlights
-              </button>
-            </div>
-          </div>
-          <div class="relative">
-            <svg
-              :viewBox="`0 0 ${W} ${H}`"
-              class="block h-auto w-full touch-none"
-              role="img"
-              :aria-label="`Score by point: ${graph.sets.map(s => `set ${s.number} ${s.score}`).join(', ')}`"
-              @pointermove="onMove"
-              @pointerleave="hover = null"
+        <!-- Scoreboard: the two sides face each other across the sets won. -->
+        <div v-if="stats?.sets.length" class="scoreboard relative grid grid-cols-2 items-center gap-x-4 gap-y-5 border-y border-line px-5 py-6 sm:grid-cols-[1fr_auto_1fr] sm:gap-8 sm:px-8 sm:py-8">
+          <div
+            v-for="s in sides"
+            :key="s.side"
+            class="min-w-0"
+            :class="s.side === 1 ? 'order-2 sm:order-1' : 'order-3 text-right'"
+          >
+            <p
+              class="flex items-center gap-1.5 font-display text-[0.6875rem] font-semibold uppercase tracking-[0.14em]"
+              :class="[s.side === 2 && 'justify-end', s.won ? 'text-accent' : 'text-ink-subtle']"
             >
-              <g class="text-line" stroke="currentColor" stroke-width="1">
-                <line
-                  v-for="t in graph.ticks"
-                  :key="t"
-                  :x1="PAD.left"
-                  :x2="W - PAD.right"
-                  :y1="graph.y(t)"
-                  :y2="graph.y(t)"
-                  :stroke-dasharray="t ? '2 3' : undefined"
+              <Trophy v-if="s.won" :size="12" aria-hidden="true" />
+              {{ s.won ? 'Winner' : 'Runner-up' }}
+            </p>
+            <p
+              class="mt-1 font-display text-xl font-bold uppercase leading-none tracking-wide [overflow-wrap:anywhere] sm:text-3xl"
+              :class="s.won ? 'text-ink' : 'text-ink-muted'"
+            >{{ s.label }}</p>
+            <p class="mt-1.5 text-xs text-ink-subtle">
+              {{ s.players.map(p => p.name).join(' · ') }}
+            </p>
+          </div>
+
+          <div class="order-1 col-span-2 flex flex-col items-center sm:order-2 sm:col-span-1">
+            <p class="flex items-baseline gap-2 font-display font-bold leading-none tabular-nums sm:gap-3">
+              <span class="text-5xl sm:text-7xl" :class="sides[0]!.won ? 'text-accent [text-shadow:0_0_28px_var(--ui-accent-soft)]' : 'text-ink-muted'">{{ sides[0]!.setsWon }}</span>
+              <span class="text-2xl text-ink-subtle sm:text-4xl" aria-hidden="true">–</span>
+              <span class="text-5xl sm:text-7xl" :class="sides[1]!.won ? 'text-them' : 'text-ink-muted'">{{ sides[1]!.setsWon }}</span>
+            </p>
+            <ul data-testid="set-scores" class="mt-3 flex gap-1.5">
+              <li
+                v-for="set in stats.sets"
+                :key="set.number"
+                class="rounded-md border px-2 py-0.5 font-display text-sm font-bold tabular-nums"
+                :class="set.winnerSide === 1 ? 'border-accent/35 bg-accent-soft text-accent' : 'border-line text-ink-muted'"
+              >{{ set.score[0] }}–{{ set.score[1] }}</li>
+            </ul>
+          </div>
+        </div>
+
+        <div class="px-5 pb-5 sm:px-6 sm:pb-6">
+          <!-- Score flow: each side's line climbs with its points, filled down to the axis; the lane under it says who led. -->
+          <figure v-if="graph" data-testid="score-graph" class="pt-5">
+            <div class="mb-1 flex flex-wrap items-center gap-4 text-xs text-ink-muted">
+              <span class="label">Score flow</span>
+              <span class="flex items-center gap-1.5"><span class="h-0.5 w-4 rounded bg-accent" aria-hidden="true" />{{ sideLabels[1] ?? 'Us' }}</span>
+              <span class="flex items-center gap-1.5"><span class="h-0.5 w-4 rounded bg-them" aria-hidden="true" />{{ sideLabels[2] ?? 'Opponents' }}</span>
+              <div class="ml-auto flex items-center gap-1">
+                <div class="flex rounded-md border border-line p-0.5" role="group" aria-label="Line shape">
+                  <button
+                    v-for="opt in [{ v: false, label: 'Steps' }, { v: true, label: 'Curve' }]"
+                    :key="opt.label"
+                    type="button"
+                    class="rounded px-2 py-0.5 text-[0.6875rem] transition-colors duration-150"
+                    :class="curve === opt.v ? 'bg-panel-strong text-ink' : 'text-ink-subtle hover:text-ink'"
+                    :aria-pressed="curve === opt.v"
+                    @click="curve = opt.v"
+                  >{{ opt.label }}</button>
+                </div>
+                <button
+                  type="button"
+                  class="flex items-center gap-1 rounded-md border px-2 py-[3px] text-[0.6875rem] transition-colors duration-150"
+                  :class="showStars ? 'border-accent/40 text-accent' : 'border-line text-ink-subtle hover:text-ink'"
+                  :aria-pressed="showStars"
+                  title="Mark the highlights on the lines"
+                  @click="showStars = !showStars"
+                >
+                  <Star :size="11" :fill="showStars ? 'currentColor' : 'none'" aria-hidden="true" /> Highlights
+                </button>
+              </div>
+            </div>
+            <div class="relative">
+              <svg
+                :key="drawKey"
+                :viewBox="`0 0 ${W} ${H}`"
+                class="block h-auto w-full touch-none overflow-visible"
+                role="img"
+                :aria-label="`Score by point: ${graph.sets.map(s => `set ${s.number} ${s.score}`).join(', ')}`"
+                @pointermove="onMove"
+                @pointerleave="hover = null"
+              >
+                <defs>
+                  <linearGradient id="flow-us" x1="0" x2="0" y1="0" y2="1">
+                    <stop offset="0" stop-color="var(--ui-accent)" stop-opacity="0.38" />
+                    <stop offset="1" stop-color="var(--ui-accent)" stop-opacity="0" />
+                  </linearGradient>
+                  <linearGradient id="flow-them" x1="0" x2="0" y1="0" y2="1">
+                    <stop offset="0" stop-color="var(--ui-them)" stop-opacity="0.16" />
+                    <stop offset="1" stop-color="var(--ui-them)" stop-opacity="0" />
+                  </linearGradient>
+                  <filter id="flow-glow" x="-10%" y="-20%" width="120%" height="140%">
+                    <feGaussianBlur stdDeviation="3" />
+                  </filter>
+                </defs>
+
+                <!-- Each set its own stage: a faint panel, its name and its score above. -->
+                <g v-for="(set, i) in graph.sets" :key="set.number">
+                  <rect
+                    :x="set.x0 + (i ? 3 : 0)"
+                    :y="PAD.top - 4"
+                    :width="set.x1 - set.x0 - (i ? 3 : 0)"
+                    :height="H - PAD.top - PAD.bottom + 4"
+                    rx="6"
+                    class="fill-panel"
+                  />
+                  <text :x="set.x0 + (i ? 12 : 8)" :y="PAD.top - 22" class="fill-ink-subtle font-display text-[9px] font-semibold uppercase tracking-[0.14em]">Set {{ set.number }}</text>
+                  <text
+                    :x="set.x0 + (i ? 12 : 8)"
+                    :y="PAD.top - 9"
+                    class="font-display text-[15px] font-bold tabular-nums"
+                    :class="set.won === 1 ? 'fill-accent' : set.won === 2 ? 'fill-them' : 'fill-ink-muted'"
+                  >{{ set.score }}</text>
+                </g>
+
+                <g class="text-line" stroke="currentColor" stroke-width="1">
+                  <line
+                    v-for="t in graph.ticks"
+                    :key="t"
+                    :x1="PAD.left"
+                    :x2="W - PAD.right"
+                    :y1="graph.y(t)"
+                    :y2="graph.y(t)"
+                    :stroke-dasharray="t ? '2 4' : undefined"
+                  />
+                </g>
+                <g class="fill-ink-subtle text-[9px] tabular-nums">
+                  <text v-for="t in graph.ticks" :key="t" :x="PAD.left - 6" :y="graph.y(t) + 3" text-anchor="end">{{ t }}</text>
+                </g>
+
+                <path :d="graph.areas[1]" fill="url(#flow-them)" class="flow-fill" />
+                <path :d="graph.areas[0]" fill="url(#flow-us)" class="flow-fill" />
+                <path :d="graph.paths[0]" fill="none" stroke="var(--ui-accent)" stroke-width="4" stroke-linejoin="round" opacity="0.45" filter="url(#flow-glow)" class="flow-line" pathLength="1" />
+                <path :d="graph.paths[1]" fill="none" stroke="var(--ui-them)" stroke-width="2" stroke-linejoin="round" stroke-opacity="0.75" class="flow-line" pathLength="1" />
+                <path :d="graph.paths[0]" fill="none" stroke="var(--ui-accent)" stroke-width="2.25" stroke-linejoin="round" class="flow-line" pathLength="1" />
+
+                <circle
+                  v-for="e in graph.ends"
+                  :key="e.key"
+                  :cx="e.x"
+                  :cy="e.y"
+                  r="3.5"
+                  :fill="e.side === 0 ? 'var(--ui-accent)' : 'var(--ui-them)'"
+                  stroke="var(--ui-bg)"
+                  stroke-width="2"
+                  class="flow-fill"
                 />
-              </g>
-              <g class="fill-ink-subtle text-[9px] tabular-nums">
-                <text v-for="t in graph.ticks" :key="t" :x="PAD.left - 5" :y="graph.y(t) + 3" text-anchor="end">{{ t }}</text>
-              </g>
-              <g v-for="(set, i) in graph.sets" :key="set.number">
+
+                <g v-if="showStars" class="flow-fill">
+                  <text
+                    v-for="(st, i) in graph.stars"
+                    :key="i"
+                    :x="st.x"
+                    :y="st.y + 3.5"
+                    text-anchor="middle"
+                    class="text-[11px]"
+                    :class="st.side === 0 ? 'fill-accent' : 'fill-ink'"
+                    stroke="var(--ui-bg)"
+                    stroke-width="2.5"
+                    paint-order="stroke"
+                  >★</text>
+                </g>
+
+                <!-- Who led, point by point. -->
+                <rect
+                  v-for="(l, i) in graph.lead"
+                  :key="`lead-${i}`"
+                  :x="l.x"
+                  :y="H - PAD.bottom + 8"
+                  :width="l.w + 0.3"
+                  :height="LANE"
+                  :fill="l.side === 0 ? 'var(--ui-accent)' : 'var(--ui-them)'"
+                  :fill-opacity="l.side === 0 ? 0.85 : 0.45"
+                />
+
                 <line
-                  v-if="i > 0"
-                  :x1="set.x0"
-                  :x2="set.x0"
-                  :y1="PAD.top - 6"
-                  :y2="H - PAD.bottom"
-                  class="text-line-strong"
+                  v-if="hovered"
+                  :x1="hovered.x"
+                  :x2="hovered.x"
+                  :y1="PAD.top - 4"
+                  :y2="H - PAD.bottom + 8 + LANE"
+                  class="text-ink-subtle"
                   stroke="currentColor"
                   stroke-width="1"
+                  stroke-dasharray="2 2"
                 />
-                <text
-                  :x="(set.x0 + set.x1) / 2"
-                  :y="PAD.top - 8"
-                  text-anchor="middle"
-                  class="font-display text-[10px] font-bold tabular-nums"
-                  :class="set.won === 1 ? 'fill-accent' : 'fill-ink-muted'"
-                >S{{ set.number }} {{ set.score }}</text>
-              </g>
-              <path :d="graph.paths[1]" fill="none" class="text-ink-muted" stroke="currentColor" stroke-width="2" stroke-linejoin="round" />
-              <path :d="graph.paths[0]" fill="none" class="text-accent" stroke="currentColor" stroke-width="2" stroke-linejoin="round" />
-              <g v-if="showStars">
-                <text
-                  v-for="(st, i) in graph.stars"
-                  :key="i"
-                  :x="st.x"
-                  :y="st.y + 3.5"
-                  text-anchor="middle"
-                  class="text-[11px]"
-                  :class="st.side === 0 ? 'fill-accent' : 'fill-ink'"
-                  stroke="var(--ui-bg, #000)"
-                  stroke-width="2.5"
-                  paint-order="stroke"
-                >★</text>
-              </g>
-              <line
+              </svg>
+              <div
                 v-if="hovered"
-                :x1="hovered.x"
-                :x2="hovered.x"
-                :y1="PAD.top"
-                :y2="H - PAD.bottom"
-                class="text-ink-subtle"
-                stroke="currentColor"
-                stroke-width="1"
-              />
-            </svg>
-            <div
-              v-if="hovered"
-              class="pointer-events-none absolute top-0 -translate-x-1/2 whitespace-nowrap rounded-md border border-line bg-bg px-2 py-1 text-xs shadow-sm"
-              :style="{ left: hovered.left }"
-            >
-              <span class="font-display font-bold tabular-nums text-ink">{{ hovered.text }}</span>
-              <span class="ml-1.5 text-ink-subtle">{{ hovered.who }}</span>
+                class="pointer-events-none absolute top-0 -translate-x-1/2 whitespace-nowrap rounded-md border border-line bg-panel-solid px-2 py-1 text-xs shadow-[var(--ui-shadow)]"
+                :style="{ left: hovered.left }"
+              >
+                <span class="font-display font-bold tabular-nums text-ink">{{ hovered.text }}</span>
+                <span class="ml-1.5 text-ink-subtle">{{ hovered.who }}</span>
+              </div>
             </div>
-          </div>
-        </figure>
+          </figure>
 
-        <!-- Sets and the match's numbers, one compact strip. -->
-        <div v-if="stats?.sets.length" class="mt-4 flex flex-wrap items-center gap-x-5 gap-y-3 border-t border-line pt-4">
-          <ul data-testid="set-scores" class="flex flex-wrap gap-1.5">
-            <li
-              v-for="set in stats.sets"
-              :key="set.number"
-              class="rounded-md border px-2 py-0.5 font-display text-sm font-bold tabular-nums"
-              :class="set.winnerSide === 1
-                ? 'border-accent/35 bg-accent-soft text-accent'
-                : 'border-line text-ink-muted'"
+          <!-- The match in numbers. -->
+          <dl v-if="facts.length" class="mt-6 grid grid-cols-3 overflow-hidden rounded-xl border border-line sm:grid-cols-6">
+            <div
+              v-for="f in facts"
+              :key="f.key"
+              class="-mb-px -mr-px border-b border-r border-line px-3 py-3 sm:py-4"
             >
-              <span class="mr-1 text-[0.625rem] font-semibold uppercase tracking-[0.1em] text-ink-subtle">S{{ set.number }}</span>{{ set.score[0] }}–{{ set.score[1] }}
-            </li>
-          </ul>
-          <dl class="flex flex-wrap gap-x-4 gap-y-1 text-sm">
-            <div v-for="f in facts" :key="f.key" class="flex items-baseline gap-1.5">
-              <dt class="text-[0.6875rem] uppercase tracking-[0.08em] text-ink-subtle">{{ f.label }}</dt>
-              <dd class="font-display font-bold tabular-nums text-ink">{{ f.value }}</dd>
+              <dt class="font-display text-[0.625rem] font-semibold uppercase tracking-[0.12em] text-ink-subtle">{{ f.label }}</dt>
+              <dd class="mt-1 font-display text-2xl font-bold leading-none tabular-nums text-ink">{{ f.value }}</dd>
             </div>
           </dl>
-        </div>
 
-        <div class="mt-4 overflow-x-auto border-t border-line pt-4">
-          <table data-testid="players-table" class="w-full text-sm">
-            <thead>
-              <tr>
-                <th :class="TH" class="text-left">{{ $t('match.player') }}</th>
-                <th :class="TH" class="text-left">Club</th>
-                <th :class="TH" class="text-left">Ranks</th>
-                <th :class="TH" class="text-right" :title="$t('match.pointsScored')">Pts</th>
-                <th :class="TH" class="text-right" title="Points lost on this player's error">Err</th>
-              </tr>
-            </thead>
-            <tbody v-for="s in sides" :key="s.side" :data-testid="`side-${s.side}`">
-              <tr class="border-t border-line">
-                <td colspan="3" class="pb-1 pt-2.5">
-                  <span class="flex items-center gap-1.5 font-display text-xs font-bold uppercase tracking-wide" :class="s.won ? 'text-accent' : 'text-ink-muted'">
-                    <Trophy v-if="s.won" :size="12" aria-hidden="true" />
-                    {{ s.label }}
-                  </span>
-                </td>
-                <td class="pb-1 pt-2.5 text-right font-display font-bold tabular-nums" :class="s.won ? 'text-accent' : 'text-ink-muted'">
-                  {{ s.totals?.points ?? 0 }}
-                </td>
-                <td />
-              </tr>
-              <tr v-for="p in s.players" :key="p.slot" class="border-t border-line/50">
-                <td class="py-1.5 pr-3 font-medium text-ink">{{ p.name }}</td>
-                <td class="py-1.5 pr-3 font-mono text-xs text-ink-muted">{{ p.club ?? '—' }}</td>
-                <td class="py-1.5 pr-3">
-                  <span class="flex flex-wrap gap-1">
+          <!-- Head to head: each total split between the two sides. -->
+          <div v-if="versus.length" class="mt-7">
+            <h3 class="label">Head to head</h3>
+            <ul class="mt-3 space-y-3.5">
+              <li v-for="m in versus" :key="m.key">
+                <div class="flex items-baseline justify-between font-display tabular-nums">
+                  <span class="text-lg font-bold leading-none" :class="m.ahead === 1 ? 'text-accent' : 'text-ink-muted'">{{ m.a }}</span>
+                  <span class="text-[0.6875rem] font-semibold uppercase tracking-[0.12em] text-ink-subtle">{{ m.label }}</span>
+                  <span class="text-lg font-bold leading-none" :class="m.ahead === 2 ? 'text-ink' : 'text-ink-muted'">{{ m.b }}</span>
+                </div>
+                <div class="mt-1.5 flex h-1.5 gap-1" aria-hidden="true">
+                  <span class="rounded-full" :class="m.ahead === 1 ? 'bg-accent' : 'bg-accent/45'" :style="{ width: `${m.split}%` }" />
+                  <span class="rounded-full" :class="m.ahead === 2 ? 'bg-them/80' : 'bg-them/35'" :style="{ width: `${100 - m.split}%` }" />
+                </div>
+              </li>
+            </ul>
+          </div>
+
+          <!-- The players, side by side: their share of the side's points. -->
+          <div data-testid="players-table" class="mt-8 grid gap-6 sm:grid-cols-2 sm:gap-8">
+            <div v-for="s in sides" :key="s.side" :data-testid="`side-${s.side}`">
+              <div class="flex items-baseline justify-between border-b border-line pb-2">
+                <h3 class="flex items-center gap-1.5 font-display text-sm font-bold uppercase tracking-wide" :class="s.won ? 'text-accent' : 'text-ink-muted'">
+                  <Trophy v-if="s.won" :size="13" aria-hidden="true" />
+                  {{ s.label }}
+                </h3>
+                <span class="font-display text-[0.625rem] font-semibold uppercase tracking-[0.12em] text-ink-subtle">
+                  <span :title="$t('match.pointsScored')">Pts</span> · <span title="Points lost on this player's error">Err</span>
+                </span>
+              </div>
+              <ul>
+                <li v-for="p in s.players" :key="p.slot" class="border-b border-line/60 py-3 last:border-b-0">
+                  <div class="flex items-center gap-3">
+                    <div class="min-w-0 flex-1">
+                      <p class="truncate font-medium text-ink">{{ p.name }}</p>
+                      <p class="mt-1 flex flex-wrap items-center gap-1">
+                        <span v-if="p.club" class="rounded bg-panel-strong px-1.5 py-px font-display text-[0.625rem] font-bold uppercase tracking-wider text-ink-muted">{{ p.club }}</span>
+                        <span
+                          v-for="r in p.ranks"
+                          :key="r.key"
+                          class="rounded border border-line px-1 py-px font-display text-[0.625rem] font-semibold tabular-nums text-ink-muted"
+                        ><span class="text-ink-subtle">{{ r.key }}</span> {{ r.value }}</span>
+                        <span v-if="p.highlights" class="flex items-center gap-0.5 font-display text-[0.625rem] font-bold text-accent">
+                          <Star :size="10" fill="currentColor" aria-hidden="true" />{{ p.highlights }}
+                        </span>
+                      </p>
+                    </div>
+                    <p class="shrink-0 text-right font-display tabular-nums leading-none">
+                      <span class="text-3xl font-bold text-ink">{{ p.points }}</span>
+                      <span class="ml-2 text-base font-semibold text-ink-subtle">{{ p.errors }}</span>
+                    </p>
+                  </div>
+                  <div class="mt-2 h-1 overflow-hidden rounded-full bg-line" :title="`${Math.round(p.share * 100)}% of the side's points`">
                     <span
-                      v-for="r in p.ranks"
-                      :key="r.key"
-                      class="rounded border border-line px-1 py-px text-[0.625rem] tabular-nums text-ink-muted"
-                    ><span class="text-ink-subtle">{{ r.key }}</span> {{ r.value }}</span>
-                    <span v-if="!p.ranks.length" class="text-ink-subtle">—</span>
-                  </span>
-                </td>
-                <td class="py-1.5 text-right font-semibold tabular-nums text-ink">{{ p.points }}</td>
-                <td class="py-1.5 pl-3 text-right tabular-nums text-ink-muted">{{ p.errors }}</td>
-              </tr>
-            </tbody>
-          </table>
-        </div>
+                      class="block h-full rounded-full"
+                      :class="s.side === 1 ? 'bg-accent' : 'bg-them/70'"
+                      :style="{ width: `${Math.round(p.share * 100)}%` }"
+                    />
+                  </div>
+                </li>
+              </ul>
+            </div>
+          </div>
 
-        <ul v-if="warnings.length" data-testid="details-warnings" class="mt-5 space-y-1.5">
-          <li
-            v-for="(warning, i) in warnings"
-            :key="i"
-            class="flex items-start gap-2 rounded-lg border border-accent/35 bg-accent-soft px-3 py-2 text-xs text-accent"
-          >
-            <TriangleAlert :size="13" class="mt-px shrink-0" aria-hidden="true" />
-            {{ warning.message }}
-          </li>
-        </ul>
+          <ul v-if="warnings.length" data-testid="details-warnings" class="mt-6 space-y-1.5">
+            <li
+              v-for="(warning, i) in warnings"
+              :key="i"
+              class="flex items-start gap-2 rounded-lg border border-accent/35 bg-accent-soft px-3 py-2 text-xs text-accent"
+            >
+              <TriangleAlert :size="13" class="mt-px shrink-0" aria-hidden="true" />
+              {{ warning.message }}
+            </li>
+          </ul>
+        </div>
       </div>
 
       <!-- The panel prints the final score, so it stays behind the same click
@@ -444,3 +587,29 @@ const TH = 'pb-1.5 font-display text-[0.625rem] font-semibold uppercase tracking
     </div>
   </section>
 </template>
+
+<style scoped>
+/* The scoreboard sits on a crimson wash from the winning side. */
+.scoreboard {
+  background:
+    radial-gradient(60% 140% at 0% 50%, var(--ui-accent-soft), transparent 70%),
+    linear-gradient(180deg, var(--ui-panel), transparent);
+}
+
+/* One moment: the lines draw themselves in, the fills and dots follow. */
+.flow-line {
+  stroke-dasharray: 1;
+  stroke-dashoffset: 1;
+  animation: flow-draw 1.4s cubic-bezier(0.16, 1, 0.3, 1) 0.1s forwards;
+}
+.flow-fill {
+  opacity: 0;
+  animation: flow-show 0.6s ease-out 0.9s forwards;
+}
+@keyframes flow-draw { to { stroke-dashoffset: 0; } }
+@keyframes flow-show { to { opacity: 1; } }
+
+@media (prefers-reduced-motion: reduce) {
+  .flow-line, .flow-fill { animation: none; stroke-dashoffset: 0; opacity: 1; }
+}
+</style>
