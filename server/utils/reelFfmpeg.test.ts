@@ -45,6 +45,8 @@ describe('buildRenderPlan', () => {
     expect(graph(plan)).toContain('scale=1080:608:force_original_aspect_ratio=increase')
     expect(graph(plan)).toContain('scale=1080:1920')
     expect(graph(plan)).toContain('overlay=0:560:shortest=1')
+    // Small audio packets, so the join's outpoints cut the sound where they cut the picture.
+    expect(graph(plan)).toContain('asetnsamples=n=480:p=0')
   })
 
   it('builds the frame in on the first clip and plays it backwards at the end of the last', () => {

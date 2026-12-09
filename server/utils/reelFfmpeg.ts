@@ -222,6 +222,12 @@ export function buildRenderPlan(inputs: RenderInputs): RenderPlan {
       video = 'xv'
       audio = 'xa'
     }
+    // 10 ms audio packets: the join cuts each piece at a packet boundary, and a
+    // filter can hand over its whole output as one packet (a 0.4 s shot eaten by
+    // a 0.4 s crossfade kept all its sound past a 1 ms outpoint: the rest of the
+    // film played 0.4 s late).
+    filters.push(`[${audio}]asetnsamples=n=480:p=0[pa]`)
+    audio = 'pa'
     const path = `${outputPath}.piece${pieces.length}.mkv`
     args.push(
       '-filter_complex', filters.join(';'),
