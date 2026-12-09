@@ -264,7 +264,7 @@ export function buildRenderPlan(inputs: RenderInputs): RenderPlan {
     args.push('-i', intro.path)
     const at = index++
     filters.push(`[${at}:v]${bookendChain(project, width, height)}[iv]`)
-    if (intro.hasAudio) filters.push(`[${at}:a]asetpts=PTS-STARTPTS,aresample=48000[ia]`)
+    if (intro.hasAudio) filters.push(`[${at}:a]asetpts=PTS-STARTPTS,aresample=48000,volume=${round(project.output.brandAudio ?? 1)}[ia]`)
     else silence(intro.duration, 'ia')
     end('iv', 'ia', intro.duration)
   }
@@ -332,7 +332,7 @@ export function buildRenderPlan(inputs: RenderInputs): RenderPlan {
     args.push('-i', outro.path)
     const at = index++
     filters.push(`[${at}:v]${bookendChain(project, width, height)}[ov]`)
-    if (outro.hasAudio) filters.push(`[${at}:a]asetpts=PTS-STARTPTS,aresample=48000[oa]`)
+    if (outro.hasAudio) filters.push(`[${at}:a]asetpts=PTS-STARTPTS,aresample=48000,volume=${round(project.output.brandAudio ?? 1)}[oa]`)
     else silence(outro.duration, 'oa')
     end('ov', 'oa', outro.duration)
   }

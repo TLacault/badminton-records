@@ -220,7 +220,7 @@ function syncMusic() {
 function syncVolume() {
   const level = muted.value ? 0 : Math.min(1, props.project.output.matchAudio)
   if (sourceEl.value) sourceEl.value.volume = level
-  if (bookendEl.value) bookendEl.value.volume = level
+  if (bookendEl.value) bookendEl.value.volume = muted.value ? 0 : Math.min(1, props.project.output.brandAudio ?? 1)
   if (embedded.value) embed.changeVolume(Math.round(level * 100) - embed.volume.value)
 }
 
@@ -236,7 +236,7 @@ onMounted(() => {
 })
 onBeforeUnmount(() => cancelAnimationFrame(frame))
 
-watch(() => [props.project.output.matchAudio, muted.value, props.sourceUrl], syncVolume)
+watch(() => [props.project.output.matchAudio, props.project.output.brandAudio, muted.value, props.sourceUrl], syncVolume)
 
 // A new source file, or the first one, leaves the player parked on nothing.
 watch(() => props.sourceUrl, () => {

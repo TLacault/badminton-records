@@ -326,6 +326,8 @@ export default {
     musicVolume: "Music",
     matchAudio: "Match sound",
     matchAudioHint: "The squeaks and the shuttle, under the song.",
+    brandAudio: "Intro & outro sounds",
+    brandAudioHint: "The whooshes and hits of the intro and outro.",
     fadeIn: "Fade in",
     fadeOut: "Fade out",
 

@@ -22,6 +22,8 @@ const props = defineProps<{
   error: string | null
   /** The footage's own sound level (matchAudio). */
   soundVolume: number
+  /** The intro's and outro's sound level (brandAudio). */
+  brandVolume: number
 }>()
 
 const emit = defineEmits<{
@@ -32,6 +34,7 @@ const emit = defineEmits<{
   remove: []
   autoFit: []
   soundVolume: [value: number]
+  brandVolume: [value: number]
 }>()
 
 const url = ref('')
@@ -205,6 +208,13 @@ const NUDGES = [[-0.1, '−0.1s'], [-FRAME, '−1f'], [FRAME, '+1f'], [0.1, '+0.
       <span class="label">Video sound · {{ Math.round(soundVolume * 100) }}%</span>
       <input type="range" min="0" max="1.5" step="0.01" class="mt-2 w-full accent-[var(--ui-accent)]" :value="soundVolume" @input="emit('soundVolume', Number(($event.target as HTMLInputElement).value))">
       <span class="mt-1 block text-[0.6875rem] text-ink-subtle">{{ $t('reel.matchAudioHint') }}</span>
+    </label>
+
+    <!-- The intro's and outro's whooshes and hits. -->
+    <label class="block">
+      <span class="label">{{ $t('reel.brandAudio') }} · {{ Math.round(brandVolume * 100) }}%</span>
+      <input type="range" min="0" max="1.5" step="0.01" class="mt-2 w-full accent-[var(--ui-accent)]" :value="brandVolume" @input="emit('brandVolume', Number(($event.target as HTMLInputElement).value))">
+      <span class="mt-1 block text-[0.6875rem] text-ink-subtle">{{ $t('reel.brandAudioHint') }}</span>
     </label>
   </div>
 </template>

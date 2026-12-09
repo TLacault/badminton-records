@@ -140,6 +140,8 @@ export interface ReelOutput {
   fps: 30 | 60
   /** 0–1. The match's own sound — squeaks and shuttle — under the music. */
   matchAudio: number
+  /** 0–1.5. The intro's and outro's own sound (brand/audio/cues), so it sits under the match instead of over it. */
+  brandAudio: number
 }
 
 export interface ReelProject {

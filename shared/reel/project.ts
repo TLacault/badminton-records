@@ -62,7 +62,7 @@ export function emptyProject(): ReelProject {
     outro: true,
     fadeEdges: true,
     // 4K60 by default: the channel is filmed and downloaded in 4K60.
-    output: { height: 2160, fps: 60, matchAudio: 0.35 },
+    output: { height: 2160, fps: 60, matchAudio: 0.35, brandAudio: 1 },
     scoreboard: { portrait: false, landscape: true },
     thumbnail: { lines: [null, null], show: [true, true] },
     description: null,

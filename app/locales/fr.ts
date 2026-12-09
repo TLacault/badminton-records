@@ -323,6 +323,8 @@ export default {
     musicVolume: "Musique",
     matchAudio: "Son du match",
     matchAudioHint: "Les crissements et le volant, sous la musique.",
+    brandAudio: "Sons de l'intro et de l'outro",
+    brandAudioHint: "Les whooshs et les impacts de l'intro et de l'outro.",
     fadeIn: "Fondu d'entrée",
     fadeOut: "Fondu de sortie",
 

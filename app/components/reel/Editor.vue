@@ -1056,6 +1056,8 @@ useSeoMeta({
               @remove="selectedSongId && removeSong(selectedSongId)"
               @auto-fit="selectedSongId && music.autoFit(selectedSongId, filmSeconds)"
               @sound-volume="value => patch({ output: { ...project.output, matchAudio: value } })"
+              :brand-volume="project.output.brandAudio ?? 1"
+              @brand-volume="value => patch({ output: { ...project.output, brandAudio: value } })"
             />
 
             <ReelLookPanel

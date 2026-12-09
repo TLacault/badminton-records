@@ -15,7 +15,7 @@ function project(overrides: Partial<ReelProject> = {}): ReelProject {
     scoreboard: { portrait: false, landscape: false },
     fadeEdges: false,
     // The graphs below are written at 1080p30; the 4K60 default is not what they test.
-    output: { height: 1080, fps: 30, matchAudio: 0.35 },
+    output: { height: 1080, fps: 30, matchAudio: 0.35, brandAudio: 1 },
     ...overrides,
   }
 }
@@ -184,6 +184,18 @@ describe('buildRenderPlan', () => {
     expect(join.join(' ')).toContain('-f concat -safe 0 -i /out/x.part.mp4.pieces.ffconcat')
     expect(plan.temps).toContain('/out/x.part.mp4.pieces.ffconcat')
     expect(join.at(-1)).toBe('/out/x.part.mp4')
+  })
+
+  it('plays the bookends\' own sound at the brand level', () => {
+    const plan = buildRenderPlan({
+      project: project({ clips: [makeClip(0, 10)], intro: true, outro: true, output: { height: 1080, fps: 30, matchAudio: 0.35, brandAudio: 0.4 } }),
+      source,
+      intro: { path: '/hf/intro.mp4', duration: 3, hasAudio: true },
+      outro: { path: '/hf/outro.mp4', duration: 5, hasAudio: true },
+      outputPath: '/out.mp4',
+    })
+    expect(graph(plan)).toContain('aresample=48000,volume=0.4[ia]')
+    expect(graph(plan)).toContain('aresample=48000,volume=0.4[oa]')
   })
 
   it('stretches a slow-motion clip in both picture and sound', () => {

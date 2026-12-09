@@ -121,10 +121,14 @@ export function sanitiseBrand(raw: Partial<ReelBrand> | null | undefined): ReelB
  * A drawn bookend cut to `seconds`: the templates run to their longest timing
  * and finish early when a part is switched off, so the short cut is the head.
  */
-async function cut(path: string, seconds: number): Promise<string> {
-  const out = path.replace(/\.mp4$/, `-t${Math.round(seconds * 10)}.mp4`)
+async function cut(path: string, seconds: number, cue?: string): Promise<string> {
+  // The cue's bytes are in the name: a re-made sound re-cuts instead of serving the old one.
+  const sound = cue && await exists(cue) ? cue : null
+  const tag = sound ? `-s${createHash('sha1').update(await readFile(sound)).digest('hex').slice(0, 8)}` : ''
+  const out = path.replace(/\.mp4$/, `-t${Math.round(seconds * 10)}${tag}.mp4`)
   if (await exists(out)) return out
-  await run('ffmpeg', ['-hide_banner', '-nostdin', '-y', '-i', path, '-t', String(seconds), '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '16', '-pix_fmt', 'yuv420p', '-an', `${out}.part.mp4`], () => {})
+  const audio = sound ? ['-i', sound, '-map', '0:v', '-map', '1:a', '-af', 'apad', '-c:a', 'aac', '-b:a', '256k'] : ['-an']
+  await run('ffmpeg', ['-hide_banner', '-nostdin', '-y', '-i', path, ...audio, '-t', String(seconds), '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '16', '-pix_fmt', 'yuv420p', `${out}.part.mp4`], () => {})
   await rename(`${out}.part.mp4`, out)
   return out
 }
@@ -142,8 +146,10 @@ export async function reelBrand(brand: ReelBrand, orientation: Orientation, deta
   const seconds = bookendSeconds(orientation, details)
   const flag = (on: boolean) => (on ? '1' : '0')
   const portrait = orientation === 'portrait'
-  const intro = await cut(await hyperframes(portrait ? 'short-intro' : 'intro', { ...brand.intro, highlights: 'HIGHLIGHTS', details: flag(details.intro), colour: brand.colour }, 'mp4', report), seconds.intro)
-  const outro = await cut(await hyperframes(portrait ? 'short-outro' : 'wide-outro', { ...brand.outro, details: flag(details.outro), colour: brand.colour }, 'mp4', report), seconds.outro)
+  // Each bookend's sound (brand/audio/cues, made by brand/audio/design/cues.py), timed to its picture.
+  const cue = (part: 'intro' | 'outro', on: boolean) => join(AUDIO_DIR, 'cues', `${portrait ? 'short' : 'highlights'}-${part}${on ? '' : '-short'}.wav`)
+  const intro = await cut(await hyperframes(portrait ? 'short-intro' : 'intro', { ...brand.intro, highlights: 'HIGHLIGHTS', details: flag(details.intro), colour: brand.colour }, 'mp4', report), seconds.intro, cue('intro', details.intro))
+  const outro = await cut(await hyperframes(portrait ? 'short-outro' : 'wide-outro', { ...brand.outro, details: flag(details.outro), colour: brand.colour }, 'mp4', report), seconds.outro, cue('outro', details.outro))
   if (!portrait) return { frame: null, intro: name(intro)!, outro: name(outro)!, paths: { frame: null, frameIn: null, intro, outro } }
 
   // The frame behind the clips: an 8 s loop of slow ambient motion, and the

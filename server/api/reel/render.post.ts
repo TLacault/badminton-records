@@ -90,6 +90,7 @@ function sanitise(raw: Partial<ReelProject>): ReelProject {
       height: ([720, 1080, 1440, 2160].includes(Number(raw.output?.height)) ? Number(raw.output?.height) : 2160) as 720 | 1080 | 1440 | 2160,
       fps: (Number(raw.output?.fps) === 30 ? 30 : 60) as 30 | 60,
       matchAudio: clamp(raw.output?.matchAudio, 0, 2, 0.35),
+      brandAudio: clamp(raw.output?.brandAudio, 0, 1.5, 1),
     },
     adjust: readAdjust(raw.adjust),
     // Ids name files on this host: nothing but the shape our ids take.
@@ -173,7 +174,8 @@ export default defineEventHandler(async (event) => {
   // Named after the edit rather than after the moment: exporting the same reel
   // twice is a download, not a re-render.
   // `plan` changes when the render itself does, so a cached file made by an older one is not served.
-  const name = renderName({ plan: 4, project, brand, blank, boards, source: source.duration, hdr: source.hdr, songs: songs.map(s => s.facts.duration) })
+  // The bookends' files are named after their picture and sound, so a re-made cue re-renders.
+  const name = renderName({ plan: 5, project, brand, blank, boards, bookends: [intro?.path, outro?.path], source: source.duration, hdr: source.hdr, songs: songs.map(s => s.facts.duration) })
   const outputPath = join(OUT_DIR, `${name}.mp4`)
   const partPath = join(OUT_DIR, `${name}.part.mp4`)
 
