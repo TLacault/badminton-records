@@ -200,17 +200,25 @@ export function activeClips(project: ReelProject): ReelClip[] {
  */
 export function layout(project: ReelProject): RenderSegment[] {
   const clips = activeClips(project)
-  const overlap = project.transition === 'cut' ? 0 : project.transitionSeconds
-  const out: RenderSegment[] = []
+  const seconds = clips.map(outSeconds)
+  const overlaps = joins(seconds, project)
   let cursor = 0
+  return clips.map((clip, i) => {
+    const placed = { clip, outSeconds: seconds[i]!, startsAt: cursor }
+    cursor += seconds[i]! - (overlaps[i] ?? 0)
+    return placed
+  })
+}
 
-  for (const clip of clips) {
-    const seconds = outSeconds(clip)
-    out.push({ clip, outSeconds: seconds, startsAt: cursor })
-    cursor += seconds - overlap
-  }
-
-  return out
+/**
+ * How much each join overlaps its two pieces, in seconds, one per join:
+ * the transition, but never more than half of either piece, so a shot shorter
+ * than the transition is still on screen and is not swallowed by its fades.
+ * The renderer, the preview and the timeline all lay pieces out with this.
+ */
+export function joins(seconds: readonly number[], project: Pick<ReelProject, 'transition' | 'transitionSeconds'>): number[] {
+  const overlap = project.transition === 'cut' ? 0 : project.transitionSeconds
+  return seconds.slice(1).map((s, i) => Math.min(overlap, seconds[i]! / 2, s / 2))
 }
 
 /** The body of the reel — the clips, without intro or outro. */
@@ -233,14 +241,9 @@ export function totalDuration(
   project: ReelProject,
   bookends: { intro?: number, outro?: number } = {},
 ): number {
-  const overlap = project.transition === 'cut' ? 0 : project.transitionSeconds
-  const body = bodyDuration(project)
-  if (!body) return 0
-
-  let total = body
-  if (project.intro && bookends.intro) total += bookends.intro - overlap
-  if (project.outro && bookends.outro) total += bookends.outro - overlap
-  return Math.max(0, total)
+  if (!bodyDuration(project)) return 0
+  const last = timeline(project, bookends).at(-1)!
+  return Math.max(0, last.startsAt + last.outSeconds)
 }
 
 /** A piece of the finished film: a clip, or one of the two bookends. */
@@ -268,7 +271,6 @@ export function timeline(
   project: ReelProject,
   bookends: { intro?: number, outro?: number } = {},
 ): TimelinePiece[] {
-  const overlap = project.transition === 'cut' ? 0 : project.transitionSeconds
   const pieces: Omit<TimelinePiece, 'startsAt'>[] = []
 
   if (project.intro && bookends.intro) {
@@ -289,10 +291,11 @@ export function timeline(
     pieces.push({ id: 'outro', kind: 'outro', clip: null, from: 0, to: bookends.outro, speed: 1, outSeconds: bookends.outro })
   }
 
+  const overlaps = joins(pieces.map(p => p.outSeconds), project)
   let cursor = 0
-  return pieces.map((piece) => {
+  return pieces.map((piece, i) => {
     const placed = { ...piece, startsAt: cursor }
-    cursor += piece.outSeconds - overlap
+    cursor += piece.outSeconds - (overlaps[i] ?? 0)
     return placed
   })
 }

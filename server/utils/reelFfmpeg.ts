@@ -1,5 +1,5 @@
 import type { ReelClip, ReelProject, ReelSong } from '~~/shared/reel'
-import { activeClips, FRAME_IN_SECONDS, outSeconds, SHORT_FRAME, showsScoreboard, songSpan } from '~~/shared/reel'
+import { activeClips, FRAME_IN_SECONDS, joins, outSeconds, SHORT_FRAME, showsScoreboard, songSpan } from '~~/shared/reel'
 
 /**
  * The render, as an argv.
@@ -186,7 +186,13 @@ export function buildRenderPlan(inputs: RenderInputs): RenderPlan {
   const height = portrait ? even((width * SHORT_FRAME.height) / SHORT_FRAME.width) : project.output.height
   const windowHeight = portrait ? even((width * SHORT_FRAME.windowHeight) / SHORT_FRAME.width) : height
   const windowTop = portrait ? even((width * SHORT_FRAME.windowTop) / SHORT_FRAME.width) : 0
-  const overlap = project.transition === 'cut' ? 0 : Math.max(0.05, project.transitionSeconds)
+  const transition = { transition: project.transition, transitionSeconds: Math.max(0.05, project.transitionSeconds) }
+  // Each join's overlap, in piece order (intro, clips, outro): the transition, capped at half of either piece.
+  const overlaps = joins([
+    ...(intro && project.intro ? [intro.duration] : []),
+    ...clips.map(outSeconds),
+    ...(outro && project.outro ? [outro.duration] : []),
+  ], transition)
 
   let args: string[] = []
   let filters: string[] = []
@@ -210,6 +216,7 @@ export function buildRenderPlan(inputs: RenderInputs): RenderPlan {
    */
   function end(video: string, audio: string, seconds: number) {
     const before = pieces.at(-1)
+    const overlap = before ? overlaps[pieces.length - 1]! : 0
     if (before && overlap > 0) {
       args.push('-ss', round(before.seconds - overlap), '-i', before.path)
       const tail = index++
@@ -336,14 +343,14 @@ export function buildRenderPlan(inputs: RenderInputs): RenderPlan {
   const lines = ['ffconcat version 1.0']
   pieces.forEach((piece, i) => {
     lines.push(`file '${piece.path.replace(/'/g, `'\\''`)}'`)
-    if (i < pieces.length - 1 && overlap > 0) lines.push(`outpoint ${round(piece.seconds - overlap)}`)
+    if (i < pieces.length - 1 && overlaps[i]! > 0) lines.push(`outpoint ${round(piece.seconds - overlaps[i]!)}`)
   })
   begin()
   args.push('-f', 'concat', '-safe', '0', '-i', list)
   index = 1
   let videoLabel = '0:v'
   let audioLabel = '0:a'
-  const running = pieces.reduce((total, p) => total + p.seconds, 0) - overlap * (pieces.length - 1)
+  const running = pieces.reduce((total, p) => total + p.seconds, 0) - overlaps.reduce((a, b) => a + b, 0)
 
   const duration = running
 

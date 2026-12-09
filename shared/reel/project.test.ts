@@ -8,6 +8,7 @@ import {
   clipsFromHighlights,
   emptyProject,
   fitMusicStart,
+  joins,
   layout,
   makeClip,
   parseProject,
@@ -282,5 +283,17 @@ describe('clipFromRally', () => {
     const clip = clipFromRally(rally(1, 55, 105, true), [brk], { lead: 0, tail: 0 })
     expect([clip.from, clip.to]).toEqual([80, 105])
     expect(clipFromRally(rally(1, 55, 105, true), [], { lead: 0, tail: 0 }).from).toBe(55)
+  })
+})
+
+describe('joins', () => {
+  it('never lets a transition swallow a shot shorter than it', () => {
+    const p = { ...emptyProject(), transition: 'crossfade' as const, transitionSeconds: 0.4, intro: true, outro: false, clips: [makeClip(575.263, 575.664), makeClip(575.361, 577.873)] }
+    expect(joins([3.5, 0.401, 2.512], p)).toEqual([0.2005, 0.2005])
+    const [intro, short, next] = timeline(p, { intro: 3.5 })
+    // The short shot keeps half of itself on screen between its two joins.
+    expect(next!.startsAt - short!.startsAt).toBeCloseTo(0.2005, 4)
+    expect(short!.startsAt - intro!.startsAt).toBeCloseTo(3.2995, 4)
+    expect(totalDuration(p, { intro: 3.5 })).toBeCloseTo(3.5 + 0.401 + 2.512 - 0.401, 3)
   })
 })

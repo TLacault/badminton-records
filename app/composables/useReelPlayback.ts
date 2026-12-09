@@ -72,9 +72,12 @@ export function useReelPlayback(
    * cut transition returns 0 throughout, because there is nothing to draw.
    */
   const joining = computed(() => {
-    const overlap = options.overlap()
-    if (!overlap || index.value < 0 || index.value >= pieces.value.length - 1) return 0
+    if (!options.overlap() || index.value < 0 || index.value >= pieces.value.length - 1) return 0
     const end = endOf(index.value)
+    // This join's own overlap: shorter than the transition next to a short shot.
+    const current = pieces.value[index.value]!
+    const overlap = current.startsAt + current.outSeconds - end
+    if (overlap <= 0) return 0
     const into = position.value - (end - overlap)
     return into > 0 ? Math.min(1, into / overlap) : 0
   })
