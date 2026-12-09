@@ -1,4 +1,4 @@
-import type { ReelCapabilities } from '~~/shared/reel'
+import type { Beat, ReelCapabilities } from '~~/shared/reel'
 import type { MediaFacts } from './reelFfmpeg'
 import { isHdr } from './reelFfmpeg'
 import type { ChildProcess } from 'node:child_process'
@@ -8,7 +8,7 @@ import { createHash, randomUUID } from 'node:crypto'
 import { mkdir, readdir, readFile, stat, unlink } from 'node:fs/promises'
 import { join } from 'node:path'
 import { promisify } from 'node:util'
-import { parseVideoIdLoose } from '~~/shared/reel'
+import { detectBeat, onsetEnvelope, parseVideoIdLoose } from '~~/shared/reel'
 
 /**
  * The machinery under the reel maker: where big files live, which binaries the
@@ -139,9 +139,9 @@ export async function probe(path: string): Promise<MediaFacts> {
  * that come back are both the waveform the music panel draws and the thing
  * `fitMusicStart` searches for a chorus in.
  */
-export async function loudnessPeaks(path: string, interval = 0.25): Promise<number[]> {
-  const rate = 8000
-  const pcm = await new Promise<Buffer>((resolve, reject) => {
+/** The file's sound as 8 kHz mono 16-bit PCM. */
+function decodePcm(path: string, rate: number): Promise<Buffer> {
+  return new Promise<Buffer>((resolve, reject) => {
     const child = spawn('ffmpeg', [
       '-v', 'error', '-nostdin',
       '-i', path,
@@ -154,6 +154,20 @@ export async function loudnessPeaks(path: string, interval = 0.25): Promise<numb
       ? resolve(Buffer.concat(chunks))
       : reject(new Error(`ffmpeg exited ${code} while measuring the track`)))
   })
+}
+
+/** A song's tempo and first beat (shared/reel/beats), or null when it has no steady pulse. */
+export async function songBeat(path: string): Promise<Beat | null> {
+  const rate = 8000
+  const pcm = await decodePcm(path, rate)
+  const samples = new Float32Array(Math.floor(pcm.length / 2))
+  for (let i = 0; i < samples.length; i++) samples[i] = pcm.readInt16LE(i * 2) / 32768
+  return detectBeat(onsetEnvelope(samples, rate))
+}
+
+export async function loudnessPeaks(path: string, interval = 0.25): Promise<number[]> {
+  const rate = 8000
+  const pcm = await decodePcm(path, rate)
 
   const samplesPerBucket = Math.max(1, Math.round(rate * interval))
   const total = Math.floor(pcm.length / 2)

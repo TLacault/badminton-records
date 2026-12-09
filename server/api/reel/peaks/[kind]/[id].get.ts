@@ -1,6 +1,6 @@
 import { readFile, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
-import { exists, importPath, IMPORT_DIR, loudnessPeaks, MUSIC_DIR, proxyPath, SOURCE_DIR, sourcePath } from '../../../../utils/reel'
+import { exists, importPath, IMPORT_DIR, loudnessPeaks, MUSIC_DIR, musicPath, proxyPath, songBeat, SOURCE_DIR, sourcePath } from '../../../../utils/reel'
 
 const INTERVAL = 0.05
 const SAFE = /^[\w-]{6,64}$/
@@ -19,7 +19,13 @@ export default defineEventHandler(async (event) => {
   if (kind === 'music') {
     const meta = join(MUSIC_DIR, `${id}.json`)
     if (!await exists(meta)) throw createError({ statusCode: 404, statusMessage: 'Unknown song' })
-    return JSON.parse(await readFile(meta, 'utf8'))
+    const track = JSON.parse(await readFile(meta, 'utf8'))
+    // The beat grid, measured once the first time it is asked for (null: no steady pulse).
+    if (track.beat === undefined && await exists(musicPath(id))) {
+      track.beat = await songBeat(musicPath(id)).catch(() => null)
+      await writeFile(meta, JSON.stringify(track))
+    }
+    return track
   }
 
   const media = kind === 'source'

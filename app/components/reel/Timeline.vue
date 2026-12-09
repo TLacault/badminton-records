@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import type { Peaks } from '~/composables/useReelMusic'
 import type { ReelClip, ReelSong, TimelinePiece } from '~~/shared/reel'
-import { captionFor, slipClip, songGain, songSpan, songTimeAt, trimClip } from '~~/shared/reel'
+import { beatMarks, captionFor, nearestMark, slipClip, songGain, songSpan, songTimeAt, trimClip } from '~~/shared/reel'
 
 /**
  * The film, as a strip under a fixed playhead (Edits / CapCut): the strip
@@ -13,7 +13,8 @@ import { captionFor, slipClip, songGain, songSpan, songTimeAt, trimClip } from '
  * - click a shot = select it; click empty strip = seek there
  * - drag on a shot = scrub, like the strip; with Slide on (toolbar), dragging the
  *   selected shot slides its footage instead (same length, another moment)
- * - drag a selected shot's white edges = trim (snaps to the playhead)
+ * - drag a selected shot's white edges = trim (snaps to the playhead; its end, the
+ *   cut into the next shot, also to the beat marks when they are on)
  * - hold a shot (~0.3s), then drag = reorder (the strip zooms out to show them all)
  * - double-click a shot = split it there
  *
@@ -43,6 +44,8 @@ const props = defineProps<{
   /** The footage's sound level in the mix (matchAudio). */
   soundVolume: number
   selectedSongId: string | null
+  /** Beat marks: one every this many beats (0.5, 1, 2, 4); 0 = off. */
+  beatEvery?: number
 }>()
 
 const emit = defineEmits<{
@@ -286,6 +289,28 @@ function commit(d: Extract<Drag, { kind: 'slip' | 'trim' }>, patch: Partial<Reel
 const spans = computed(() => props.songs.map(song => songSpan(song, duration.value)))
 const r3 = (v: number) => Math.round(v * 1000) / 1000
 
+/** Film seconds of every song's beat marks, sorted. */
+const marks = computed(() => {
+  const every = props.beatEvery ?? 0
+  if (!every) return []
+  return props.songs.flatMap((song, i) => {
+    const beat = props.songPeaks.get(song.audioId)?.beat
+    return beat ? beatMarks(song, beat, every, spans.value[i]!) : []
+  }).sort((a, b) => a - b)
+})
+
+/** The marks on screen, for the canvas and the lines over the shots; thinned to 6 px apart when zoomed out (snapping keeps them all). */
+const visibleMarks = computed(() => {
+  const lo = -offset.value / pps.value
+  const hi = (width.value - offset.value) / pps.value
+  const out: number[] = []
+  for (const m of marks.value) {
+    if (m < lo || m > hi) continue
+    if (!out.length || (m - out.at(-1)!) * pps.value >= 6) out.push(m)
+  }
+  return out
+})
+
 /** Snaps a film second to the playhead when it lands within 8 px of it. */
 function snap(t: number) {
   return Math.abs((t - viewTime.value) * pps.value) < 8 ? viewTime.value : t
@@ -404,6 +429,12 @@ function onMove(event: PointerEvent) {
     let move = dx
     const centre = left() + width.value / 2
     if (Math.abs(d.edgeX + move - centre) < 8) move = centre - d.edgeX
+    else if (d.edge === 'to') {
+      // The shot's end is the cut into the next one: it lands on a beat.
+      const base = left() + offset.value
+      const mark = nearestMark(marks.value, (d.edgeX + move - base) / pps.value)
+      if (mark !== null && Math.abs(base + mark * pps.value - (d.edgeX + move)) < 8) move = base + mark * pps.value - d.edgeX
+    }
     const next = trimClip(d.clip, d.edge, d.clip[d.edge] + (move / pps.value) * d.clip.speed, props.sourceDuration)
     commit(d, { from: next.from, to: next.to })
     if (d.edge === 'from') {
@@ -607,6 +638,20 @@ function draw() {
     ctx.fillStyle = 'rgba(255,255,255,0.9)'
     ctx.fillText(`${song.title || 'Song'} · ${Math.round(song.volume * 100)}%`, Math.max(x0 + 8, 6), top + 12, Math.max(0, x1 - Math.max(x0 + 8, 6) - 8))
   })
+
+  // Beat marks down the sound and song lanes (over the shots: the DOM layer).
+  if (marks.value.length) {
+    // Full lines down the footage's sound; ticks on the song lanes' edges, so the waveform's hits stay readable under them.
+    ctx.fillStyle = 'rgba(255,255,255,0.55)'
+    for (const m of visibleMarks.value) {
+      const mx = Math.round(x(m))
+      ctx.fillRect(mx, SOUND_TOP, 1, SOUND_H)
+      props.songs.forEach((_, i) => {
+        ctx.fillRect(mx, songTop(i), 1, 7)
+        ctx.fillRect(mx, songTop(i) + SONG_H - 7, 1, 7)
+      })
+    }
+  }
 }
 
 watchEffect(draw, { flush: 'post' })
@@ -751,5 +796,9 @@ defineExpose({ zoomBy })
     <p v-if="!pieces.length" class="pointer-events-none absolute inset-0 grid place-items-center text-xs text-ink-subtle">
       {{ $t('reel.ribbonEmpty') }}
     </p>
+    <!-- Beat marks over the shots: where a cut lands on the music. -->
+    <div v-if="visibleMarks.length" class="pointer-events-none absolute left-0" :style="{ top: `${SHOTS_TOP}px`, height: `${TRACK}px`, transform: `translateX(${offset}px)` }">
+      <span v-for="m in visibleMarks" :key="m" class="absolute inset-y-0 w-px bg-white/60 mix-blend-difference" :style="{ left: `${m * pps}px` }" />
+    </div>
   </div>
 </template>

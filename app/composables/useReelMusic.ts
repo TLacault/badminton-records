@@ -1,8 +1,9 @@
-import type { ReelJob, ReelProject, ReelSong, ReelTrack } from '~~/shared/reel'
+import type { Beat, ReelJob, ReelProject, ReelSong, ReelTrack } from '~~/shared/reel'
 import { useReelJob } from './useReelJob'
 import { clipId, fitMusicStart, parseVideoIdLoose, songSpan } from '~~/shared/reel'
 
-export interface Peaks { interval: number, peaks: number[] }
+/** `beat`: the song's tempo and first beat (music only; null = no steady pulse). */
+export interface Peaks { interval: number, peaks: number[], beat?: Beat | null }
 
 /**
  * The music tracks: songs fetched (YouTube) or uploaded (a file), each filed
@@ -28,6 +29,8 @@ export function useReelMusic(
   /** A new track at film second `at`: the loudest stretch of the song that fills the rest of the film. */
   function add(track: ReelTrack, source: string, at: number, film: number) {
     peaks.set(track.videoId, { interval: track.interval, peaks: track.peaks })
+    // The beat grid is measured on first ask: fetched now so the marks show.
+    $fetch<Peaks>(`/api/reel/peaks/music/${track.videoId}`).then(p => peaks.set(track.videoId, p)).catch(() => {})
     const need = Math.max(1, film - at)
     const song: ReelSong = {
       id: clipId(),

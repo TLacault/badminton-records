@@ -3,7 +3,7 @@ import type { Database } from '~/types/database.types'
 import type { BreakInput, MatchConfig, MatchFormat, Side, Slot } from '~~/shared/badminton'
 import type { BoardState } from '~~/shared/publish'
 import type { ReelBrand, ReelClip, ReelJob, ReelProject, ReelSong, TimelinePiece } from '~~/shared/reel'
-import { ClipboardPaste, Keyboard, Copy, CopyPlus, Gauge, Image as ImageIcon, MonitorPlay, Music, Pause, Play, Redo2, RotateCcw, Scissors, Sliders, Smartphone, Sparkles, MoveHorizontal, SquareSplitHorizontal, Trash2, Undo2, ZoomIn, ZoomOut } from '@lucide/vue'
+import { ClipboardPaste, Keyboard, Copy, CopyPlus, Gauge, Image as ImageIcon, Metronome, MonitorPlay, Music, Pause, Play, Redo2, RotateCcw, Scissors, Sliders, Smartphone, Sparkles, MoveHorizontal, SquareSplitHorizontal, Trash2, Undo2, ZoomIn, ZoomOut } from '@lucide/vue'
 import ReelGuide from './Guide.vue'
 import { deriveMatch } from '~~/shared/badminton'
 import { boardAt, boardChanges, boardKey, cardText, clipDescription, clipEditMap, clipTitle, defaultThumbnailLines, defaultTitle, FAMILIES, familyOf, matchResult, readSettings, sideName, SITE_URL } from '~~/shared/publish'
@@ -19,6 +19,7 @@ import {
   splitClip,
   trimClip,
   isNeutral,
+  BEAT_DIVISIONS,
   bookendSeconds,
   DEFAULT_LEAD_SECONDS,
   DEFAULT_TAIL_SECONDS,
@@ -452,6 +453,25 @@ function stepShot(delta: 1 | -1) {
 
 /** Slide mode (toolbar): dragging the selected shot moves its footage instead of the strip. */
 const slideMode = ref(false)
+
+/** Beat marks on the timeline, one every this many beats (0 = off); remembered on this device. */
+const beatEvery = ref(0)
+const lastEvery = ref(1)
+onMounted(() => {
+  beatEvery.value = Number(localStorage.getItem('reel-beat-every')) || 0
+  lastEvery.value = Number(localStorage.getItem('reel-beat-last')) || 1
+})
+watch(beatEvery, (v) => {
+  localStorage.setItem('reel-beat-every', String(v))
+  if (v) localStorage.setItem('reel-beat-last', String((lastEvery.value = v)))
+})
+/** The tempo shown beside the switch: the selected song's, else the first measured one's. */
+const bpm = computed(() => {
+  const songs = music.songs.value
+  const song = songs.find(s => s.id === selectedSongId.value) ?? songs.find(s => music.peaks.get(s.audioId)?.beat)
+  const beat = song && music.peaks.get(song.audioId)?.beat
+  return beat ? Math.round(beat.bpm) : null
+})
 const guide = ref<{ showModal: () => void } | null>(null)
 
 onMounted(() => {
@@ -868,6 +888,29 @@ useSeoMeta({
               <Trash2 :size="15" aria-hidden="true" />
             </button>
             <span class="ml-auto" />
+            <button
+              type="button"
+              class="tool"
+              :class="beatEvery ? 'tool-on' : ''"
+              :disabled="!music.songs.value.length"
+              :aria-pressed="Boolean(beatEvery)"
+              title="Beat marks on the timeline: a shot's end snaps to them"
+              @click="beatEvery = beatEvery ? 0 : lastEvery"
+            >
+              <Metronome :size="15" aria-hidden="true" /> {{ beatEvery && bpm ? `${bpm} BPM` : 'Beats' }}
+            </button>
+            <div v-if="beatEvery" class="flex rounded-lg border border-line p-0.5" role="group" aria-label="Beat marks">
+              <button
+                v-for="d in BEAT_DIVISIONS"
+                :key="d.every"
+                type="button"
+                class="rounded-md px-2 py-0.5 font-mono text-[0.6875rem] transition-colors duration-150"
+                :class="beatEvery === d.every ? 'bg-panel-strong text-ink' : 'text-ink-subtle hover:text-ink'"
+                :aria-pressed="beatEvery === d.every"
+                :title="d.every >= 1 ? `A mark every ${d.every === 1 ? 'beat' : `${d.every} beats`}` : 'A mark every half beat'"
+                @click="beatEvery = d.every"
+              >{{ d.label }}</button>
+            </div>
             <button type="button" class="tool" title="Zoom out (−, Ctrl+wheel)" @click="timelineEl?.zoomBy(1 / 1.4)">
               <ZoomOut :size="15" aria-hidden="true" />
             </button>
@@ -916,6 +959,7 @@ useSeoMeta({
             :sound-peaks="music.soundPeaks.value"
             :sound-volume="project.output.matchAudio"
             :selected-song-id="selectedSongId"
+            :beat-every="beatEvery"
             @select-song="id => (selectedSongId = id)"
             @song-change="patchSong"
             @seek="seekFilm"
