@@ -62,9 +62,9 @@ describe('buildRenderPlan', () => {
     expect(g).toContain('reverse,')
     expect(g).toContain('setpts=PTS-STARTPTS+8.6/TB[fout1]')
     expect(g).not.toContain('fin1')
-    // The match fades in once the bands are built, and out before they leave.
-    expect(g).toContain('[w0]format=yuva420p,fade=t=in:st=0.9:d=0.5:alpha=1[wf0]')
-    expect(g).toContain('[w1]format=yuva420p,fade=t=out:st=8.1:d=0.5:alpha=1[wf1]')
+    // The match plays in the window from the first frame: no fade hides it while the bands build.
+    expect(g).not.toContain('alpha=1')
+    expect(g).toContain('[fa0][w0]overlay=0:')
   })
 
   it('lays the full video scoreboard over each clip when the score is printed', () => {

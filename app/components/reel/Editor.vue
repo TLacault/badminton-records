@@ -3,7 +3,7 @@ import type { Database } from '~/types/database.types'
 import type { BreakInput, MatchConfig, MatchFormat, Side, Slot } from '~~/shared/badminton'
 import type { BoardState } from '~~/shared/publish'
 import type { ReelBrand, ReelClip, ReelJob, ReelProject, ReelSong, TimelinePiece } from '~~/shared/reel'
-import { ClipboardPaste, Keyboard, Copy, CopyPlus, Gauge, Image as ImageIcon, Music, Pause, Play, Redo2, RotateCcw, Scissors, Sliders, Smartphone, Sparkles, MoveHorizontal, SquareSplitHorizontal, Trash2, Undo2, ZoomIn, ZoomOut } from '@lucide/vue'
+import { ClipboardPaste, Keyboard, Copy, CopyPlus, Gauge, Image as ImageIcon, MonitorPlay, Music, Pause, Play, Redo2, RotateCcw, Scissors, Sliders, Smartphone, Sparkles, MoveHorizontal, SquareSplitHorizontal, Trash2, Undo2, ZoomIn, ZoomOut } from '@lucide/vue'
 import ReelGuide from './Guide.vue'
 import { deriveMatch } from '~~/shared/badminton'
 import { boardAt, boardChanges, boardKey, cardText, clipDescription, clipEditMap, clipTitle, defaultThumbnailLines, defaultTitle, FAMILIES, familyOf, matchResult, readSettings, sideName, SITE_URL } from '~~/shared/publish'
@@ -115,12 +115,12 @@ onMounted(() => {
   // The YouTube version's look is the match's look: the highlights and the Short take it too.
   const ytLook = readSettings(m.publish_settings).adjust
   const adjust = isNeutral(ytLook) ? project.value.adjust : ytLook
-  if (project.value.orientation !== props.orientation || project.value.videoId !== m.youtube_video_id || project.value.matchTitle !== title || (untouched && project.value.name !== name) || JSON.stringify(adjust) !== JSON.stringify(project.value.adjust)) {
+  if ((props.orientation === 'landscape' && project.value.orientation !== 'landscape') || project.value.videoId !== m.youtube_video_id || project.value.matchTitle !== title || (untouched && project.value.name !== name) || JSON.stringify(adjust) !== JSON.stringify(project.value.adjust)) {
     project.value = {
       ...project.value,
       videoId: m.youtube_video_id,
       matchTitle: title,
-      orientation: props.orientation,
+      orientation: props.orientation === 'landscape' ? 'landscape' : project.value.orientation,
       name: untouched ? name : project.value.name,
       adjust,
     }
@@ -251,12 +251,19 @@ const brand = computed<ReelBrand | null>(() => {
 type Drawn = { frame: string | null, intro: string, outro: string }
 const drawn = ref<Drawn | null>(null)
 const drawing = ref(false)
-const orientation = computed(() => props.orientation)
+/** The Shorts tool films either format; the highlights tool only landscape. */
+const orientation = computed(() => (props.orientation === 'landscape' ? 'landscape' : project.value.orientation))
+/** A landscape Short is the match alone: no intro, outro, frame or scoreboard. */
+const videoOnly = computed(() => props.orientation === 'portrait' && orientation.value === 'landscape')
+function setFormat(next: 'portrait' | 'landscape') {
+  if (next === project.value.orientation) return
+  patch({ orientation: next })
+}
 const details = computed(() => project.value.details[orientation.value])
 
 async function draw() {
   drawn.value = null
-  if (!brand.value || !caps.value?.render) return
+  if (!brand.value || !caps.value?.render || videoOnly.value) return
   drawing.value = true
   const wanted = JSON.stringify([orientation.value, details.value])
   try {
@@ -600,7 +607,7 @@ watch(() => JSON.stringify(project.value), () => {
   renderUrl.value = null
 })
 
-const kind = computed(() => (orientation.value === 'landscape' ? 'highlights' : 'shorts') as 'highlights' | 'shorts')
+const kind = computed(() => (props.orientation === 'landscape' ? 'highlights' : 'shorts') as 'highlights' | 'shorts')
 const outUrl = (name: string) => `/api/reel/media/out/${name}?download=1&name=${encodeURIComponent(projectFileName(project.value, 'mp4'))}`
 
 // Back on the editor while a render started earlier is still running: follow it.
@@ -620,7 +627,7 @@ async function render(height?: ReelProject['output']['height']) {
     if (height) body.project = { ...body.project, output: { ...body.project.output, height } }
     const started = await $fetch<{ ready: boolean, name: string, job: ReelJob | null }>(
       '/api/reel/render',
-      { method: 'POST', body: { ...body, brand: brand.value } },
+      { method: 'POST', body: { ...body, brand: videoOnly.value ? null : brand.value } },
     )
     // What follows the render (where the raw footage lands, read by the linked
     // video; the upload folder) is finished by the render ledger, even if this
@@ -638,7 +645,7 @@ async function render(height?: ReelProject['output']['height']) {
           template: thumbTemplate.value,
           lines: thumbLines.value,
           colour: family.value?.colour ?? '#cb2543',
-          highlights: orientation.value === 'landscape' ? 'HIGHLIGHTS' : '',
+          highlights: props.orientation === 'landscape' ? 'HIGHLIGHTS' : '',
           vertical: orientation.value === 'portrait',
           tag: family.value?.label.toUpperCase() ?? '',
         },
@@ -776,6 +783,20 @@ useSeoMeta({
           >
         </template>
         <template #actions>
+          <div v-if="props.orientation === 'portrait'" class="flex rounded-lg border border-line p-0.5" role="group" aria-label="Format">
+            <button
+              v-for="opt in ([{ v: 'portrait', label: 'Portrait', icon: Smartphone, title: 'Vertical Short, with the Badminton Records intro, frame and outro' }, { v: 'landscape', label: 'Landscape', icon: MonitorPlay, title: 'Widescreen, the match video only' }] as const)"
+              :key="opt.v"
+              type="button"
+              class="flex items-center gap-1.5 rounded-md px-2.5 py-1 text-xs transition-colors duration-150"
+              :class="orientation === opt.v ? 'bg-panel-strong text-ink' : 'text-ink-subtle hover:text-ink'"
+              :aria-pressed="orientation === opt.v"
+              :title="opt.title"
+              @click="setFormat(opt.v)"
+            >
+              <component :is="opt.icon" :size="13" aria-hidden="true" /> {{ opt.label }}
+            </button>
+          </div>
           <p class="flex items-center gap-2 font-mono text-xs tabular-nums text-ink-muted">
             <span>{{ $t('reel.clipCount', { n: clipPieces.length }) }}</span>
             <span aria-hidden="true">·</span>
@@ -806,7 +827,7 @@ useSeoMeta({
             :intro-url="media('brand', drawn?.intro)"
             :outro-url="media('brand', drawn?.outro)"
             :frame-url="orientation === 'portrait' ? media('brand', drawn?.frame) : null"
-            :board-at="boardAtSecond"
+            :board-at="videoOnly ? undefined : boardAtSecond"
             :sides="[brand?.outro.s1 ?? '', brand?.outro.s2 ?? '']"
             :colour="family?.colour"
             :bare="Boolean(preview)"
@@ -927,7 +948,7 @@ useSeoMeta({
               <Keyboard :size="14" aria-hidden="true" /> How to edit · mouse and keys <kbd class="ml-1 font-mono text-[0.625rem] text-ink-subtle">?</kbd>
             </button>
             <ReelGuide ref="guide" />
-            <div class="mb-4 grid grid-cols-4 gap-1 rounded-xl border border-line bg-bg-deep p-1" role="group" :aria-label="$t('reel.bookends')">
+            <div v-if="!videoOnly" class="mb-4 grid grid-cols-4 gap-1 rounded-xl border border-line bg-bg-deep p-1" role="group" :aria-label="$t('reel.bookends')">
               <template v-for="b in ['intro', 'outro'] as const" :key="b">
                 <button
                   type="button"
@@ -996,6 +1017,7 @@ useSeoMeta({
               :project="project"
               :drawn="Boolean(drawn)"
               :drawing="drawing"
+              :video-only="videoOnly"
               @patch="(change: Partial<ReelProject>) => patch(change)"
             />
 
@@ -1006,7 +1028,7 @@ useSeoMeta({
                 :colour="family?.colour ?? '#cb2543'"
                 :match-id="matchId"
                 :file-stem="`clip-thumbnail-${matchId.slice(0, 8)}`"
-                :highlights="orientation === 'landscape' ? 'HIGHLIGHTS' : ''"
+                :highlights="props.orientation === 'landscape' ? 'HIGHLIGHTS' : ''"
                 :saveable="false"
                 :vertical="orientation === 'portrait'"
                 :tag="family?.label.toUpperCase() ?? ''"

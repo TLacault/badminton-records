@@ -97,9 +97,10 @@ export function useReelProject(matchId: string, orientation: ReelProject['orient
 
   /** A blank project for this match and format (undoable); the editor refills it. */
   function reset() {
-    const { videoId, matchTitle, name } = project.value
+    // The format stays: a Short switched to landscape is reset as a landscape Short.
+    const { videoId, matchTitle, name, orientation: current } = project.value
     edit((draft) => {
-      Object.assign(draft, { ...emptyProject(), matchId, orientation, videoId, matchTitle, name })
+      Object.assign(draft, { ...emptyProject(), matchId, orientation: current ?? orientation, videoId, matchTitle, name })
     })
   }
 
@@ -170,12 +171,6 @@ export function useReelProject(matchId: string, orientation: ReelProject['orient
     return opened
   }
 
-  function reset() {
-    edit((draft) => {
-      Object.assign(draft, emptyProject(), { matchId, videoId: draft.videoId, matchTitle: draft.matchTitle, name: draft.matchTitle || draft.name })
-    })
-  }
-
   return {
     project,
     edit,
@@ -192,6 +187,5 @@ export function useReelProject(matchId: string, orientation: ReelProject['orient
     sortClips,
     download,
     openFile,
-    reset,
   }
 }

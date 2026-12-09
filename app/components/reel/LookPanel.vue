@@ -18,6 +18,8 @@ const props = defineProps<{
   /** Whether this match's intro / outro have been drawn for the current format. */
   drawn: boolean
   drawing?: boolean
+  /** The match alone (a landscape Short): no scoreboard, no bookends. */
+  videoOnly?: boolean
 }>()
 
 const emit = defineEmits<{ patch: [patch: Partial<ReelProject>] }>()
@@ -90,7 +92,7 @@ function pick(id: TransitionId) {
     </div>
 
     <div class="flex flex-col gap-2.5">
-      <label class="flex cursor-pointer items-center gap-2.5 text-sm text-ink-muted">
+      <label v-if="!videoOnly" class="flex cursor-pointer items-center gap-2.5 text-sm text-ink-muted">
         <input
           type="checkbox" class="size-4 accent-[var(--ui-accent)]"
           :checked="project.scoreboard[project.orientation]"
@@ -108,7 +110,7 @@ function pick(id: TransitionId) {
         {{ $t('reel.fadeEdges') }}
       </label>
 
-      <p v-if="!drawn" class="text-[0.6875rem] leading-relaxed text-ink-subtle">
+      <p v-if="!drawn && !videoOnly" class="text-[0.6875rem] leading-relaxed text-ink-subtle">
         {{ drawing ? $t('reel.bookendDrawing') : $t('reel.bookendHint') }}
       </p>
     </div>

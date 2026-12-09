@@ -84,10 +84,6 @@ const GRADE_FILTERS: Record<string, string> = {
   faded: 'eq=contrast=0.88:brightness=0.04:saturation=0.72,vignette=PI/5',
 }
 
-/** On the first clip the match fades into the window as the bands finish building (portrait). */
-const VIDEO_FADE = 0.5
-const VIDEO_IN_AT = FRAME_IN_SECONDS - VIDEO_FADE
-
 const XFADE: Record<string, string> = {
   crossfade: 'fade',
   fadeblack: 'fadeblack',
@@ -306,18 +302,8 @@ export function buildRenderPlan(inputs: RenderInputs): RenderPlan {
         filters.push(`[${fo}:v]reverse,${norm},setpts=PTS-STARTPTS+${round(start)}/TB[fout${i}]`, `[${base}][fout${i}]overlay=0:0:eof_action=pass[fb${i}]`)
         base = `fb${i}`
       }
-      // The match comes in once the bands have built, and goes before they leave:
-      // the window opens empty, then the picture fades up into it.
-      let picture = `w${i}`
-      const fades: string[] = []
-      if (frameIn && i === 0) fades.push(`fade=t=in:st=${round(VIDEO_IN_AT)}:d=${round(VIDEO_FADE)}:alpha=1`)
-      if (frameIn && i === clips.length - 1) {
-        fades.push(`fade=t=out:st=${round(Math.max(0, outSeconds(clip) - FRAME_IN_SECONDS - VIDEO_FADE))}:d=${round(VIDEO_FADE)}:alpha=1`)
-      }
-      if (fades.length) {
-        filters.push(`[w${i}]format=yuva420p,${fades.join(',')}[wf${i}]`)
-        picture = `wf${i}`
-      }
+      // The match plays in the window from the first frame: the bands build around it.
+      const picture = `w${i}`
       filters.push(`[${base}][${picture}]overlay=0:${windowTop}:shortest=1,fps=${project.output.fps},format=yuv420p[v${i}]`)
     }
     else if (portrait) {

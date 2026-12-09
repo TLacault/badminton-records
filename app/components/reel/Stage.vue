@@ -173,20 +173,6 @@ const frameOpacity = computed(() => {
   return Math.max(0, Math.min(1, fadeIn, fadeOut))
 })
 
-/** The match fades into the window once the bands are built, and out before they leave (portrait). */
-const VIDEO_FADE = 0.5
-const pictureOpacity = computed(() => {
-  if (!portrait.value || !props.frameUrl || props.bare) return 1
-  const clips = props.pieces.filter(p => p.kind === 'clip')
-  const first = clips[0]
-  const last = clips.at(-1)
-  const at = playback.position.value
-  if (!first || !last) return 1
-  const fadeIn = (at - first.startsAt - (FRAME_IN_SECONDS - VIDEO_FADE)) / VIDEO_FADE
-  const fadeOut = (last.startsAt + last.outSeconds - FRAME_IN_SECONDS - at) / VIDEO_FADE
-  return Math.max(0, Math.min(1, fadeIn, fadeOut))
-})
-
 /**
  * Black over the head and tail of the reel. The joins are not drawn: one video
  * element cannot crossfade, and a dip at every cut read as a stutter. The
@@ -318,7 +304,7 @@ defineExpose({
 
       <!-- The match, in the frame's window. Everything the grade and the
            punch-in do is done here, so the overlays above stay sharp. -->
-      <div class="absolute inset-x-0 overflow-hidden" :style="{ ...windowStyle, opacity: pictureOpacity }">
+      <div class="absolute inset-x-0 overflow-hidden" :style="windowStyle">
         <div class="absolute inset-0 transition-[filter,transform] duration-300 ease-brand" :style="frameStyle">
           <video
             v-show="active === 'source' && !embedded"
