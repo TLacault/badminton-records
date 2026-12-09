@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import type { Database } from '~/types/database.types'
 import type { KitKind, RenderNote } from '~/utils/pipelineKit'
-import { BellRing, Check, CircleAlert, Clapperboard, Copy, Download, ExternalLink, Film, FolderOpen, LoaderCircle, Pause, Play, RefreshCw, RotateCcw, Smartphone, Square, Trash2, Sparkles, Tag, Upload, Wand2, Workflow } from '@lucide/vue'
+import { AlignLeft, BellRing, Check, ChevronDown, ChevronRight, CircleAlert, Clapperboard, Copy, Download, ExternalLink, Film, FolderOpen, LoaderCircle, Pause, Play, RefreshCw, RotateCcw, Smartphone, Square, Trash2, Sparkles, Tag, Upload, Wand2, Workflow } from '@lucide/vue'
 import type { ThumbnailSpec } from '~/utils/thumbnail'
 import { thumbnailFiles } from '~/utils/thumbnail'
 import { emptyProject } from '~~/shared/reel'
@@ -897,6 +897,62 @@ defineExpose(api)
 const emit = defineEmits<{ ready: [api: typeof api] }>()
 onMounted(() => emit('ready', api))
 
+// ── Layout: the rail, and the lane folding on a session screen ─────────────
+
+/** Folded or not, per match on this machine; unset, a finished match starts folded. */
+const OPEN_KEY = `ust-pipeline-open:${matchId}`
+const open = ref(true)
+onMounted(() => {
+  const saved = localStorage.getItem(OPEN_KEY)
+  open.value = saved === null ? !allDone.value : saved === '1'
+})
+function setOpen(value: boolean) {
+  open.value = value
+  localStorage.setItem(OPEN_KEY, value ? '1' : '0')
+}
+const expanded = computed(() => !props.compact || open.value)
+
+const dockEls = new Map<string, HTMLElement>()
+/** A rail group opens the lane and brings its card into view. */
+function focusDock(id: string) {
+  if (props.compact) setOpen(true)
+  nextTick(() => dockEls.get(id)?.scrollIntoView({ behavior: 'smooth', block: 'nearest' }))
+}
+
+/** The step waiting on Tim that has somewhere to send him. */
+const yourTurn = computed(() => STEPS.find(s => step(s.id).status === 'waiting' && OPEN[s.id] && !liveFor(s.id)) ?? null)
+
+const summary = computed(() => [
+  `${doneCount.value} of ${counted.value.length} steps`,
+  turns.value && `${turns.value} need${turns.value > 1 ? '' : 's'} you`,
+  overallLeft.value && `~${formatTimeLeft(overallLeft.value.ms)}${overallLeft.value.partial ? '+' : ''} left`,
+].filter(Boolean).join(' · '))
+
+type NodeTone = 'done' | 'turn' | 'live' | 'error' | 'ready' | 'blocked' | 'off'
+function nodeTone(id: StepId): NodeTone {
+  if (skipped(id)) return 'off'
+  const st = step(id).status
+  if (st === 'error') return 'error'
+  if (st === 'waiting') return 'turn'
+  if (st === 'running' || (liveFor(id) && liveFor(id)!.state !== 'error')) return 'live'
+  if (st === 'done') return 'done'
+  return ready(byId[id]) ? 'ready' : 'blocked'
+}
+const NODE: Record<NodeTone, string> = {
+  done: 'bg-brand text-on-brand',
+  turn: 'bg-accent text-white',
+  live: 'bg-accent-soft text-accent',
+  error: 'border border-accent text-accent',
+  ready: 'border border-line-strong text-ink-muted',
+  blocked: 'border border-dashed border-line text-ink-subtle/60',
+  off: 'border border-line text-ink-subtle/40 line-through',
+}
+const NODE_LABEL: Record<StepId, string> = {
+  'download': 'Download', 'tag': 'Tag', 'yt-render': 'Render', 'yt-upload': 'Upload',
+  'hl-render': 'Render', 'hl-upload': 'Upload', 'sh-make': 'Pick & render', 'sh-upload': 'Upload',
+}
+const nodeTitle = (id: StepId) => `${DOCK_OF[id].label} · ${byId[id].label}${detailOf(id) ? `: ${detailOf(id)}` : ''}`
+
 const TONE = {
   turn: 'bg-accent text-white',
   live: 'bg-bg/85 text-ink',
@@ -906,329 +962,436 @@ const TONE = {
 } as const
 </script>
 
+
 <template>
   <div v-if="match">
-    <AdminToolHeader :icon="Workflow" :title="match.youtube_title || match.title" :subtitle="`${compact ? '' : 'Pipeline · '}${doneCount} of ${counted.length} steps done${turns ? ` · ${turns} need${turns > 1 ? '' : 's'} you` : ''}${overallLeft ? ` · ~${formatTimeLeft(overallLeft.ms)}${overallLeft.partial ? '+' : ''} left` : ''}`">
-      <template v-if="compact" #title>
-        <NuxtLink :to="`/admin/matches/${matchId}/pipeline`" class="block truncate font-display text-xl font-bold uppercase leading-tight tracking-tight hover:text-accent">
-          {{ match.youtube_title || match.title }}
-        </NuxtLink>
-      </template>
-      <template #actions>
-        <NuxtLink v-if="compact" :to="`/admin/matches/${matchId}/pipeline`" class="btn btn-sm btn-ghost">
-          <Workflow :size="14" aria-hidden="true" /> Open pipeline
-        </NuxtLink>
-        <span v-if="pullNote" class="text-xs text-ink-subtle" role="status">{{ pullNote }}</span>
-        <div class="group relative" @mouseenter="listLocalFiles" @focusin="listLocalFiles">
-          <button type="button" class="btn btn-sm" :class="confirmClear ? 'btn-primary' : 'btn-ghost'" :disabled="active || clearing" @click="clearLocalFiles">
-            <component :is="clearing ? LoaderCircle : Trash2" :size="14" :class="clearing ? 'animate-spin' : ''" aria-hidden="true" />
-            {{ confirmClear ? 'Click again to delete' : 'Delete local files' }}
+    <!-- Own page: the tool header, then the rail as an overview strip. -->
+    <template v-if="!compact">
+      <AdminToolHeader :icon="Workflow" :title="match.youtube_title || match.title" :subtitle="`Pipeline · ${summary}`">
+        <template #actions>
+          <span v-if="pullNote" class="text-xs text-ink-subtle" role="status">{{ pullNote }}</span>
+          <div class="group relative" @mouseenter="listLocalFiles" @focusin="listLocalFiles">
+            <button type="button" class="btn btn-sm" :class="confirmClear ? 'btn-primary' : 'btn-ghost'" :disabled="active || clearing" @click="clearLocalFiles">
+              <component :is="clearing ? LoaderCircle : Trash2" :size="14" :class="clearing ? 'animate-spin' : ''" aria-hidden="true" />
+              {{ confirmClear ? 'Click again to delete' : 'Delete local files' }}
+            </button>
+            <div class="pointer-events-none absolute right-0 top-full z-30 mt-2 hidden w-max max-w-md rounded-xl p-3 text-xs glass-menu group-hover:block group-focus-within:block" role="tooltip">
+              <p v-if="!localFiles" class="text-ink-subtle">Listing…</p>
+              <p v-else-if="!localFiles.length" class="text-ink-subtle">Nothing on this machine for this match.</p>
+              <template v-else>
+                <p class="mb-1.5 text-ink-muted">Deletes from this machine ({{ gb(localTotal) }}), not from YouTube:</p>
+                <ul class="flex flex-col gap-0.5">
+                  <li v-for="f in localFiles" :key="f.name" class="flex justify-between gap-4">
+                    <span class="truncate font-mono">{{ f.name }}</span><span class="shrink-0 tabular-nums text-ink-subtle">{{ gb(f.bytes) }}</span>
+                  </li>
+                </ul>
+              </template>
+            </div>
+          </div>
+          <button type="button" class="btn btn-sm btn-ghost" :disabled="pulling" @click="pullFromYouTube">
+            <RefreshCw :size="14" :class="pulling ? 'animate-spin' : ''" aria-hidden="true" /> {{ pulling ? 'Pulling…' : 'Pull from YouTube' }}
           </button>
-          <div class="pointer-events-none absolute right-0 top-full z-30 mt-2 hidden w-max max-w-md rounded-xl p-3 text-xs glass-menu group-hover:block group-focus-within:block" role="tooltip">
-            <p v-if="!localFiles" class="text-ink-subtle">Listing…</p>
-            <p v-else-if="!localFiles.length" class="text-ink-subtle">Nothing on this machine for this match.</p>
-            <template v-else>
-              <p class="mb-1.5 text-ink-muted">Deletes from this machine ({{ gb(localTotal) }}), not from YouTube:</p>
-              <ul class="flex flex-col gap-0.5">
-                <li v-for="f in localFiles" :key="f.name" class="flex justify-between gap-4">
-                  <span class="truncate font-mono">{{ f.name }}</span><span class="shrink-0 tabular-nums text-ink-subtle">{{ gb(f.bytes) }}</span>
-                </li>
-              </ul>
-            </template>
-          </div>
-        </div>
-        <button v-if="!compact" type="button" class="btn btn-sm btn-ghost" :disabled="pulling" @click="pullFromYouTube">
-          <RefreshCw :size="14" :class="pulling ? 'animate-spin' : ''" aria-hidden="true" /> {{ pulling ? 'Pulling…' : 'Pull from YouTube' }}
-        </button>
-        <label v-if="!compact" class="flex items-center gap-2">
-          <span class="text-[0.6875rem] text-ink-subtle">Quality</span>
-          <select v-model.number="state.height" class="field !min-h-8 !py-1 text-sm" :disabled="active">
-            <option v-for="h in HEIGHTS" :key="h" :value="h">{{ h === 2160 ? '4K' : `${h}p` }}</option>
-          </select>
-        </label>
-        <button v-if="!active" type="button" class="btn btn-sm btn-primary" :disabled="allDone || !match.youtube_video_id" @click="start">
-          <Play :size="14" aria-hidden="true" /> {{ allDone ? 'All done' : started ? 'Resume' : 'Start' }}
-        </button>
-        <button v-else type="button" class="btn btn-sm btn-ghost" :disabled="pauseAsked" @click="pause">
-          <Pause :size="14" aria-hidden="true" /> {{ pauseAsked ? 'Pausing after the render…' : 'Pause' }}
-        </button>
-      </template>
-    </AdminToolHeader>
-
-    <p v-if="match.video_kind !== 'raw'" class="mt-4 rounded-xl border border-accent/40 bg-accent/10 px-4 py-3 text-sm">
-      This is not the raw recording. The pipeline runs on the raw video of the match.
-    </p>
-
-    <div class="grid gap-3 sm:grid-cols-2 xl:grid-cols-4" :class="compact ? 'mt-3' : 'mt-5'">
-      <section
-        v-for="d in DOCKS"
-        :key="d.id"
-        class="flex flex-col overflow-hidden rounded-2xl border bg-bg-deep/40 transition-[border-color,box-shadow] duration-300"
-        :class="dockState(d).tone === 'turn' || dockState(d).tone === 'error' ? 'border-accent/70' : dockState(d).tone === 'live' ? 'border-line-strong' : 'border-line'"
-        :style="dockState(d).tone === 'turn' ? 'box-shadow: var(--ui-glow-soft)' : undefined"
-        :aria-label="d.label"
-      >
-        <div class="relative">
-        <!-- Miniature: the video once it is on YouTube, else the thumbnail it will go up with. -->
-        <component
-          :is="picture(d).to ? NuxtLink : 'div'"
-          :to="picture(d).to ?? undefined"
-          class="relative block overflow-hidden bg-bg-deep"
-          :class="[compact ? 'aspect-[32/9]' : 'aspect-video', dockState(d).tone === 'idle' && !picture(d).src ? 'opacity-50' : '']"
-        >
-          <img v-if="picture(d).src" :src="picture(d).src!" alt="" class="absolute inset-0 h-full w-full" :class="d.kind === 'shorts' && !linkedOf('shorts') ? 'object-contain' : 'object-cover'" loading="lazy">
-          <div v-else class="absolute inset-0 grid place-items-center text-ink-subtle/50">
-            <component :is="d.icon" :size="28" aria-hidden="true" />
-          </div>
-        </component>
-        <!-- Outside the miniature (itself a link): once up, the pin opens the video on YouTube. -->
-        <component
-          :is="youtubeUrl(d) ? 'a' : 'span'"
-          :href="youtubeUrl(d) ?? undefined"
-          :target="youtubeUrl(d) ? '_blank' : undefined"
-          :rel="youtubeUrl(d) ? 'noopener' : undefined"
-          :title="youtubeUrl(d) ? 'Watch it on YouTube' : undefined"
-          class="absolute left-2 top-2 inline-flex items-center gap-1 rounded-md px-2 py-0.5 font-display text-[0.625rem] font-bold uppercase tracking-widest backdrop-blur"
-          :class="[TONE[dockState(d).tone], youtubeUrl(d) ? 'transition-opacity duration-150 hover:opacity-80' : '']"
-        >
-          <BellRing v-if="dockState(d).tone === 'turn'" :size="11" aria-hidden="true" />
-          <LoaderCircle v-else-if="dockState(d).tone === 'live'" :size="11" class="animate-spin" aria-hidden="true" />
-          <Check v-else-if="dockState(d).tone === 'done'" :size="11" aria-hidden="true" />
-          {{ dockState(d).text }}
-          <ExternalLink v-if="youtubeUrl(d)" :size="10" aria-hidden="true" />
-        </component>
-        </div>
-
-        <div class="flex items-center gap-2 px-3.5 pt-3">
-          <component :is="d.icon" :size="15" class="text-accent" aria-hidden="true" />
-          <h2 class="flex-1 font-display text-sm font-bold uppercase tracking-[0.1em]">{{ d.label }}</h2>
-          <NuxtLink
-            :to="`/admin/matches/${matchId}${d.tool.path}`"
-            class="flex min-h-7 items-center gap-1 rounded-lg border border-line px-2 font-display text-[0.625rem] font-semibold uppercase tracking-[0.08em] text-ink-muted transition-colors duration-150 hover:border-accent/60 hover:text-ink"
-            :title="`Open the ${d.tool.label}`"
-          >
-            <Wand2 :size="12" aria-hidden="true" /> Tool
-          </NuxtLink>
-          <label v-if="d.kind" class="flex cursor-pointer items-center gap-1.5 text-[0.6875rem] text-ink-subtle" :title="included(d.kind) ? 'Leave this video out of the chain' : 'Make this video in the chain'">
-            <input type="checkbox" class="size-3.5 accent-[var(--ui-accent)]" :checked="included(d.kind)" @change="toggleSkip(d.kind)">
-            In the chain
+          <label class="flex items-center gap-2">
+            <span class="text-[0.6875rem] text-ink-subtle">Quality</span>
+            <select v-model.number="state.height" class="field !min-h-8 !py-1 text-sm" :disabled="active">
+              <option v-for="h in HEIGHTS" :key="h" :value="h">{{ h === 2160 ? '4K' : `${h}p` }}</option>
+            </select>
           </label>
+          <NuxtLink v-if="yourTurn" :to="OPEN[yourTurn.id]!.to" class="btn btn-sm btn-primary">
+            <BellRing :size="14" aria-hidden="true" /> {{ OPEN[yourTurn.id]!.label }}
+          </NuxtLink>
+          <button v-if="!active" type="button" class="btn btn-sm" :class="yourTurn ? 'btn-ghost' : 'btn-primary'" :disabled="allDone || !match.youtube_video_id" @click="start">
+            <Play :size="14" aria-hidden="true" /> {{ allDone ? 'All done' : started ? 'Resume' : 'Start' }}
+          </button>
+          <button v-else type="button" class="btn btn-sm btn-ghost" :disabled="pauseAsked" @click="pause">
+            <Pause :size="14" aria-hidden="true" /> {{ pauseAsked ? 'Pausing after the render…' : 'Pause' }}
+          </button>
+        </template>
+      </AdminToolHeader>
+    </template>
+
+    <section
+      class="overflow-hidden rounded-2xl border bg-panel transition-[border-color,box-shadow] duration-300"
+      :class="[compact ? '' : 'mt-5', turns ? 'border-accent/60' : active ? 'border-line-strong' : 'border-line']"
+      :style="turns ? 'box-shadow: var(--ui-glow-soft)' : undefined"
+      :aria-label="match.youtube_title || match.title"
+    >
+      <!-- The lane's head: always there, folded or not. -->
+      <header class="flex flex-wrap items-center gap-x-4 gap-y-3 px-3 py-3 sm:px-4">
+        <div v-if="compact" class="flex min-w-0 flex-1 basis-64 items-center gap-2.5">
+          <button
+            type="button"
+            class="grid size-8 shrink-0 place-items-center rounded-lg text-ink-muted transition-colors duration-150 hover:bg-bg-deep hover:text-ink"
+            :aria-expanded="open"
+            :aria-controls="`lane-${matchId}`"
+            :aria-label="open ? 'Fold this match' : 'Unfold this match'"
+            @click="setOpen(!open)"
+          >
+            <ChevronDown :size="16" class="transition-transform duration-300 ease-brand" :class="open ? '' : '-rotate-90'" aria-hidden="true" />
+          </button>
+          <div class="min-w-0">
+            <NuxtLink :to="`/admin/matches/${matchId}/pipeline`" class="block truncate font-display text-base font-bold uppercase leading-tight tracking-tight transition-colors duration-150 hover:text-accent sm:text-lg">
+              {{ match.youtube_title || match.title }}
+            </NuxtLink>
+            <p class="truncate text-xs tabular-nums text-ink-subtle">{{ summary }}</p>
+          </div>
         </div>
 
-        <ol class="flex flex-1 flex-col gap-1 p-2 transition-opacity duration-200" :class="d.kind && !included(d.kind) ? 'opacity-40' : ''">
-          <li
-            v-for="id in d.steps"
-            :key="id"
-            class="rounded-xl px-2.5 py-2 transition-[background-color,opacity] duration-200"
-            :class="[
-              step(id).status === 'waiting' ? 'bg-accent/12' : step(id).status === 'running' ? 'bg-bg-deep' : '',
-              step(id).status === 'todo' && !ready(byId[id]) ? 'opacity-40' : '',
-            ]"
-          >
-            <div class="flex items-center gap-2.5">
+        <ol class="flex flex-wrap items-center gap-1" :class="compact ? '' : 'flex-1'" aria-label="Steps">
+          <li v-for="(d, i) in DOCKS" :key="d.id" class="flex items-center gap-1">
+            <ChevronRight v-if="i" :size="12" class="text-ink-subtle/50" aria-hidden="true" />
+            <button
+              type="button"
+              class="flex items-center gap-1 rounded-xl border border-line bg-bg-deep/60 py-1 pl-2.5 pr-1 transition-colors duration-150 hover:border-line-strong"
+              :class="d.kind && !included(d.kind) ? 'opacity-45' : ''"
+              :title="`${d.label}: ${dockState(d).text}`"
+              @click="focusDock(d.id)"
+            >
+              <span class="mr-0.5 font-display text-[0.625rem] font-bold uppercase tracking-[0.12em] text-ink-muted">{{ d.label }}</span>
               <span
-                class="grid size-6 shrink-0 place-items-center rounded-lg"
-                :class="{
-                  'bg-brand text-on-brand': step(id).status === 'done',
-                  'bg-accent text-white': step(id).status === 'waiting' || step(id).status === 'error',
-                  'bg-accent/20 text-accent': step(id).status === 'running',
-                  'bg-bg-deep text-ink-subtle': step(id).status === 'todo',
-                }"
+                v-for="id in d.steps"
+                :key="id"
+                class="relative grid size-6 place-items-center overflow-hidden rounded-lg"
+                :class="NODE[nodeTone(id)]"
+                :title="nodeTitle(id)"
               >
-                <Check v-if="step(id).status === 'done'" :size="13" aria-hidden="true" />
-                <CircleAlert v-else-if="step(id).status === 'error'" :size="13" aria-hidden="true" />
-                <component :is="STEP_ICON[id]" v-else :size="13" aria-hidden="true" />
+                <span v-if="nodeTone(id) === 'live'" class="absolute inset-y-0 left-0 bg-accent/30 transition-[width] duration-500 ease-brand" :style="{ width: `${Math.max(8, progressOf(id) * 100)}%` }" aria-hidden="true" />
+                <span v-if="nodeTone(id) === 'turn'" class="absolute inset-0 rounded-lg bg-accent motion-safe:animate-ping" style="animation-duration: 1.8s" aria-hidden="true" />
+                <Check v-if="nodeTone(id) === 'done'" :size="12" class="relative" aria-hidden="true" />
+                <CircleAlert v-else-if="nodeTone(id) === 'error'" :size="12" class="relative" aria-hidden="true" />
+                <component :is="STEP_ICON[id]" v-else :size="12" class="relative" aria-hidden="true" />
+                <span class="sr-only">{{ nodeTitle(id) }}</span>
               </span>
-              <div class="min-w-0 flex-1">
-                <p class="text-sm font-medium leading-tight">{{ byId[id].label }}</p>
-                <p class="truncate text-[0.6875rem] leading-tight" :class="step(id).status === 'error' ? 'text-accent' : 'text-ink-subtle'" :title="detailOf(id)">{{ detailOf(id) }}</p>
-              </div>
-              <button
-                v-if="liveFor(id)?.state === 'running' && liveFor(id)!.jobId"
-                type="button"
-                class="grid size-7 place-items-center rounded-lg text-ink-subtle transition-colors duration-150 hover:bg-bg-deep hover:text-ink"
-                :title="liveFor(id)!.paused ? 'Resume the render' : 'Pause the render (it stays where it is)'"
-                :aria-label="liveFor(id)!.paused ? 'Resume the render' : 'Pause the render'"
-                @click="pauseRender(id, !liveFor(id)!.paused)"
-              >
-                <Play v-if="liveFor(id)!.paused" :size="13" aria-hidden="true" />
-                <Pause v-else :size="13" aria-hidden="true" />
-              </button>
-              <button
-                v-if="liveFor(id)?.state === 'running' && liveFor(id)!.jobId"
-                type="button"
-                class="grid size-7 place-items-center rounded-lg text-ink-subtle transition-colors duration-150 hover:bg-accent/15 hover:text-accent"
-                title="Cancel the render (change the edit, then Render again: the pieces already cut are kept when they did not change)"
-                aria-label="Cancel the render"
-                @click="cancelRender(id)"
-              >
-                <Square :size="12" aria-hidden="true" />
-              </button>
-              <span v-if="step(id).status === 'running' || (liveFor(id) && liveFor(id)!.state !== 'error')" class="font-mono text-xs tabular-nums">{{ Math.round(progressOf(id) * 100) }}%<template v-if="leftOf(id) !== null"> · {{ formatTimeLeft(leftOf(id)!) }}</template></span>
-              <span v-else-if="step(id).status !== 'done' && leftOf(id) !== null" class="font-mono text-xs tabular-nums text-ink-subtle" title="How long it took last time at this quality">~{{ formatTimeLeft(leftOf(id)!) }}</span>
-              <button
-                v-else-if="!active && (step(id).status === 'done' || step(id).status === 'error')"
-                type="button"
-                class="grid size-7 place-items-center rounded-lg text-ink-subtle transition-colors duration-150 hover:bg-bg-deep hover:text-ink"
-                :title="`Run ${d.label} · ${byId[id].label} again on the next Start`"
-                :aria-label="`Redo ${d.label} ${byId[id].label}`"
-                @click="redo(id)"
-              >
-                <RotateCcw :size="13" aria-hidden="true" />
-              </button>
-            </div>
-
-            <!-- Machine step: a thin bar. -->
-            <div v-if="(!byId[id].human && (step(id).status === 'running' || step(id).status === 'done')) || (liveFor(id) && liveFor(id)!.state !== 'error')" class="mt-2 h-1 overflow-hidden rounded-full bg-bg-deep">
-              <div class="h-full rounded-full bg-gradient-to-r from-brand to-accent transition-[width] duration-500 ease-brand" :style="{ width: `${Math.max(2, progressOf(id) * 100)}%` }" />
-            </div>
-
-            <!-- The raw source alone, without starting the chain. -->
-            <button
-              v-if="!active && id === 'download' && (step(id).status !== 'done' || !source.cached.value) && step(id).status !== 'running'"
-              type="button"
-              class="btn btn-sm btn-ghost mt-2 w-full"
-              :disabled="!match?.youtube_video_id"
-              :title="`Download the raw at ${state.height === 2160 ? '4K' : `${state.height}p`} (the Quality setting), nothing else`"
-              @click="renderOnly(id)"
-            >
-              <Download :size="13" aria-hidden="true" /> Download source
             </button>
-
-            <!-- This video alone, without starting the chain. -->
-            <button
-              v-if="!active && (id === 'yt-render' || id === 'hl-render') && step(id).status !== 'running' && !liveFor(id)"
-              type="button"
-              class="btn btn-sm btn-ghost mt-2 w-full"
-              :disabled="step('tag').status !== 'done' || !match?.youtube_video_id"
-              :title="step('tag').status !== 'done' ? 'Tag the match first' : `Render the ${d.label} video only${step('download').status === 'done' ? '' : ' (downloads the raw first)'}`"
-              @click="renderOnly(id)"
-            >
-              <Play :size="13" aria-hidden="true" /> {{ step(id).status === 'done' ? 'Render again' : 'Render' }}
-            </button>
-            <NuxtLink v-else-if="!active && id === 'sh-make' && step(id).status !== 'waiting' && !liveFor(id)" :to="OPEN[id]!.to" class="btn btn-sm btn-ghost mt-2 w-full">
-              Pick &amp; render in the Shorts tool
-            </NuxtLink>
-
-            <!-- The tagger, any time (the "your turn" button below takes over while the chain waits on it). -->
-            <NuxtLink v-if="id === 'tag' && step(id).status !== 'waiting'" :to="OPEN.tag!.to" class="btn btn-sm btn-ghost mt-2 w-full">
-              <Tag :size="13" aria-hidden="true" /> {{ step(id).status === 'done' ? 'Edit the tags' : 'Open the Tagger' }}
-            </NuxtLink>
-
-            <!-- Your turn: where to go. -->
-            <NuxtLink v-if="step(id).status === 'waiting' && OPEN[id] && !liveFor(id)" :to="OPEN[id]!.to" class="btn btn-sm btn-primary mt-2 w-full">
-              Open the {{ OPEN[id]!.label }}
-            </NuxtLink>
-
-            <!-- Upload: the folder with everything, the text to paste, Studio. -->
-            <template v-if="byId[id].upload && kits[byId[id].upload!] && step(id).status !== 'done' && ready(byId[id])">
-              <!-- Upload to YouTube: Tim sets what goes up, then clicks. -->
-              <div v-if="uploads[byId[id].upload!]?.state === 'running' || uploads[byId[id].upload!]?.state === 'done'" class="mt-2">
-                <div class="h-1 overflow-hidden rounded-full bg-bg-deep">
-                  <div class="h-full rounded-full bg-gradient-to-r from-brand to-accent transition-[width] duration-500 ease-brand" :style="{ width: `${Math.max(2, uploads[byId[id].upload!]!.progress * 100)}%` }" />
-                </div>
-                <p class="mt-1 flex justify-between text-[0.6875rem] text-ink-subtle">
-                  <span class="truncate">{{ uploads[byId[id].upload!]!.message }}</span>
-                  <span class="font-mono tabular-nums text-ink">{{ Math.round(uploads[byId[id].upload!]!.progress * 100) }}%</span>
-                </p>
-              </div>
-              <form v-else-if="forms[byId[id].upload!]?.open" class="mt-2 flex flex-col gap-2.5 rounded-xl border border-line bg-bg p-3" @submit.prevent="startUpload(byId[id].upload!)">
-                <label class="block">
-                  <span class="flex justify-between text-[0.6875rem] text-ink-subtle">Title <span class="font-mono tabular-nums" :class="forms[byId[id].upload!]!.title.length > 100 ? 'text-accent' : ''">{{ forms[byId[id].upload!]!.title.length }}/100</span></span>
-                  <input v-model="forms[byId[id].upload!]!.title" maxlength="100" required class="field mt-1 text-sm">
-                </label>
-                <label class="block">
-                  <span class="text-[0.6875rem] text-ink-subtle">Description</span>
-                  <textarea v-model="forms[byId[id].upload!]!.description" rows="4" maxlength="5000" class="field mt-1 font-mono text-[0.6875rem]" />
-                </label>
-                <fieldset>
-                  <legend class="text-[0.6875rem] text-ink-subtle">Visibility</legend>
-                  <div class="mt-1 grid grid-cols-3 gap-1 rounded-lg border border-line bg-bg-deep p-1">
-                    <label v-for="p in PRIVACY" :key="p.id" class="cursor-pointer rounded-md py-1 text-center text-xs transition-colors duration-150 has-[:checked]:bg-brand has-[:checked]:text-on-brand has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-accent">
-                      <input v-model="forms[byId[id].upload!]!.privacy" type="radio" :value="p.id" class="sr-only">{{ p.label }}
-                    </label>
-                  </div>
-                </fieldset>
-                <fieldset>
-                  <legend class="text-[0.6875rem] text-ink-subtle">Made for kids? (required by YouTube)</legend>
-                  <div class="mt-1 flex flex-col gap-1 text-xs">
-                    <label class="flex items-center gap-2"><input v-model="forms[byId[id].upload!]!.madeForKids" type="radio" :value="false" required class="accent-[var(--ui-accent)]"> No, it's not made for kids</label>
-                    <label class="flex items-center gap-2"><input v-model="forms[byId[id].upload!]!.madeForKids" type="radio" :value="true" class="accent-[var(--ui-accent)]"> Yes, it's made for kids</label>
-                  </div>
-                </fieldset>
-                <div class="flex gap-1.5">
-                  <button type="submit" class="btn btn-sm btn-primary flex-1" :disabled="!formValid(forms[byId[id].upload!])">
-                    <UiYouTubeGlyph :size="14" /> Upload to YouTube
-                  </button>
-                  <button type="button" class="btn btn-sm btn-ghost" @click="forms[byId[id].upload!]!.open = false">Cancel</button>
-                </div>
-              </form>
-              <p v-if="uploads[byId[id].upload!]?.state === 'error'" class="mt-2 text-[0.6875rem] text-accent">{{ uploads[byId[id].upload!]!.message }}</p>
-            <div v-if="!forms[byId[id].upload!]?.open && uploads[byId[id].upload!]?.state !== 'running'" class="mt-2 flex flex-col gap-1.5">
-              <div class="grid grid-cols-4 gap-1.5">
-                <button type="button" class="btn btn-sm btn-ghost !px-1" title="The video and its thumbnail, to upload by hand" @click="openFolder(byId[id].upload!)">
-                  <FolderOpen :size="13" aria-hidden="true" /> Folder
-                </button>
-                <button type="button" class="btn btn-sm btn-ghost !px-1" :aria-label="`Copy the ${d.label} title`" title="Copy the title" @click="copy(kits[byId[id].upload!]!.title, `${id}-t`)">
-                  <Check v-if="copied === `${id}-t`" :size="13" aria-hidden="true" /><Copy v-else :size="13" aria-hidden="true" /> Title
-                </button>
-                <button type="button" class="btn btn-sm btn-ghost !px-1" :aria-label="`Copy the ${d.label} description`" title="Copy the description" @click="copy(kits[byId[id].upload!]!.description, `${id}-d`)">
-                  <Check v-if="copied === `${id}-d`" :size="13" aria-hidden="true" /><Copy v-else :size="13" aria-hidden="true" /> Text
-                </button>
-                <a href="https://studio.youtube.com" target="_blank" rel="noopener" class="btn btn-sm btn-ghost !px-1" title="YouTube Studio">
-                  Studio <ExternalLink :size="12" aria-hidden="true" />
-                </a>
-              </div>
-              <div class="flex gap-1.5">
-                <button
-                  v-if="!notes[byId[id].upload!]?.videoId"
-                  type="button"
-                  class="btn btn-sm btn-primary flex-1"
-                  :disabled="byId[id].upload === 'highlights' && !linkedOf('match')"
-                  :title="byId[id].upload === 'highlights' && !linkedOf('match') ? 'The full video goes up first' : 'Upload this video to your YouTube channel'"
-                  @click="openForm(byId[id].upload!)"
-                >
-                  <UiYouTubeGlyph :size="14" /> Upload to YouTube
-                </button>
-                <button v-if="step(id).status === 'waiting'" type="button" class="btn btn-sm btn-ghost" title="Look for it on the channel now" aria-label="Check the channel now" @click="wakeAll">
-                  <RefreshCw :size="13" aria-hidden="true" />
-                </button>
-              </div>
-              <p v-if="folderError[byId[id].upload!] || kits[byId[id].upload!]!.folderError" class="text-[0.6875rem] text-accent">
-                {{ folderError[byId[id].upload!] || kits[byId[id].upload!]!.folderError }}
-              </p>
-            </div>
-            </template>
-              <!-- End screen and card, set in Studio after the upload (match and highlights). -->
-              <div v-if="byId[id].upload && byId[id].upload !== 'shorts' && linkedOf(byId[id].upload!)" class="mt-2 flex items-center gap-1.5 text-[0.6875rem] text-ink-muted">
-                <span class="min-w-0 flex-1 truncate" :class="notes[byId[id].upload!]?.studio?.startsWith('Studio') ? 'text-accent' : ''" :title="notes[byId[id].upload!]?.studio ?? ''">
-                  {{ studioBusy[byId[id].upload!] ? 'Setting up the end screen in Studio…' : notes[byId[id].upload!]?.studio ?? 'End screen not set up yet' }}
-                </span>
-                <button type="button" class="btn btn-sm btn-ghost !min-h-7 !px-2" :disabled="studioBusy[byId[id].upload!]" title="Set the end screen (and the highlights' card) in Studio now" @click="redoStudio(byId[id].upload!)">
-                  End screen
-                </button>
-                <button v-if="notes[byId[id].upload!]?.studio?.includes('signed out')" type="button" class="btn btn-sm btn-ghost !min-h-7 !px-2" title="Opens Studio in the automation's own Chrome: sign in once, close it, then retry" @click="studioSignIn">
-                  Sign in to Studio
-                </button>
-              </div>
           </li>
         </ol>
 
-        <!-- The raw's source on disk: gigabytes, deleted by hand. -->
-        <div v-if="!d.kind && source.cached.value" class="px-2 pb-2">
-          <button
-            type="button"
-            class="btn btn-sm w-full"
-            :class="confirmDelete ? 'btn-primary' : 'btn-ghost'"
-            :disabled="active"
-            title="Delete the downloaded video from this machine (it stays on YouTube)"
-            @click="deleteSource"
-          >
-            <Trash2 :size="13" aria-hidden="true" /> {{ confirmDelete ? 'Click again to delete' : 'Delete source' }}
+        <div v-if="compact" class="flex items-center gap-1.5">
+          <div class="group relative" @mouseenter="listLocalFiles" @focusin="listLocalFiles">
+            <button
+              type="button"
+              class="btn btn-sm"
+              :class="confirmClear ? 'btn-primary' : 'btn-ghost !px-2'"
+              :disabled="active || clearing"
+              :aria-label="confirmClear ? 'Click again to delete the local files' : 'Delete local files'"
+              @click="clearLocalFiles"
+            >
+              <component :is="clearing ? LoaderCircle : Trash2" :size="14" :class="clearing ? 'animate-spin' : ''" aria-hidden="true" />
+              <template v-if="confirmClear">Click again</template>
+            </button>
+            <div class="pointer-events-none absolute right-0 top-full z-30 mt-2 hidden w-max max-w-md rounded-xl p-3 text-xs glass-menu group-hover:block group-focus-within:block" role="tooltip">
+              <p v-if="!localFiles" class="text-ink-subtle">Listing…</p>
+              <p v-else-if="!localFiles.length" class="text-ink-subtle">Nothing on this machine for this match.</p>
+              <template v-else>
+                <p class="mb-1.5 text-ink-muted">Delete local files ({{ gb(localTotal) }}), not on YouTube:</p>
+                <ul class="flex flex-col gap-0.5">
+                  <li v-for="f in localFiles" :key="f.name" class="flex justify-between gap-4">
+                    <span class="truncate font-mono">{{ f.name }}</span><span class="shrink-0 tabular-nums text-ink-subtle">{{ gb(f.bytes) }}</span>
+                  </li>
+                </ul>
+              </template>
+            </div>
+          </div>
+          <NuxtLink v-if="yourTurn" :to="OPEN[yourTurn.id]!.to" class="btn btn-sm btn-primary">
+            <BellRing :size="14" aria-hidden="true" /> {{ OPEN[yourTurn.id]!.label }}
+          </NuxtLink>
+          <button v-if="!active" type="button" class="btn btn-sm" :class="yourTurn ? 'btn-ghost' : 'btn-primary'" :disabled="allDone || !match.youtube_video_id" @click="start">
+            <component :is="allDone ? Check : Play" :size="14" aria-hidden="true" /> {{ allDone ? 'All done' : started ? 'Resume' : 'Start' }}
+          </button>
+          <button v-else type="button" class="btn btn-sm btn-ghost" :disabled="pauseAsked" @click="pause">
+            <Pause :size="14" aria-hidden="true" /> {{ pauseAsked ? 'Pausing…' : 'Pause' }}
           </button>
         </div>
-      </section>
-    </div>
+      </header>
+
+      <!-- How far the chain is. -->
+      <div class="h-0.5 bg-bg-deep" aria-hidden="true">
+        <div class="h-full bg-gradient-to-r from-brand to-accent transition-[width] duration-700 ease-brand" :style="{ width: `${counted.length ? (doneCount / counted.length) * 100 : 0}%` }" />
+      </div>
+
+      <!-- The four cards; folded on a session screen. -->
+      <div
+        :id="`lane-${matchId}`"
+        class="grid transition-[grid-template-rows] duration-300 ease-brand"
+        :class="expanded ? 'grid-rows-[1fr]' : 'grid-rows-[0fr]'"
+        :inert="!expanded || undefined"
+      >
+        <div class="min-h-0 overflow-hidden">
+          <p v-if="match.video_kind !== 'raw'" class="mx-3 mt-3 rounded-xl border border-accent/40 bg-accent/10 px-4 py-3 text-sm sm:mx-4">
+            This is not the raw recording. The pipeline runs on the raw video of the match.
+          </p>
+
+          <div class="grid gap-3 p-3 sm:grid-cols-2 sm:p-4 xl:grid-cols-4">
+            <section
+              v-for="d in DOCKS"
+              :key="d.id"
+              :ref="el => el ? dockEls.set(d.id, el as HTMLElement) : dockEls.delete(d.id)"
+              class="flex scroll-mt-24 flex-col rounded-2xl border bg-bg-deep/40 transition-[border-color,box-shadow,opacity] duration-300"
+              :class="[
+                dockState(d).tone === 'turn' || dockState(d).tone === 'error' ? 'border-accent/70' : dockState(d).tone === 'live' ? 'border-line-strong' : 'border-line',
+                d.kind && !included(d.kind) ? 'opacity-60' : '',
+              ]"
+              :style="dockState(d).tone === 'turn' ? 'box-shadow: var(--ui-glow-soft)' : undefined"
+              :aria-label="d.label"
+            >
+              <!-- Card head: the picture it goes up with, the name, where it stands. -->
+              <div class="flex items-center gap-3 p-3">
+                <component
+                  :is="picture(d).to ? NuxtLink : 'div'"
+                  :to="picture(d).to ?? undefined"
+                  class="relative block aspect-video shrink-0 overflow-hidden rounded-lg bg-bg-deep ring-1 ring-line"
+                  :class="compact ? 'w-24' : 'w-32'"
+                >
+                  <img v-if="picture(d).src" :src="picture(d).src!" alt="" class="absolute inset-0 h-full w-full" :class="d.kind === 'shorts' && !linkedOf('shorts') ? 'object-contain' : 'object-cover'" loading="lazy">
+                  <span v-else class="absolute inset-0 grid place-items-center text-ink-subtle/50"><component :is="d.icon" :size="20" aria-hidden="true" /></span>
+                </component>
+                <div class="min-w-0 flex-1">
+                  <h3 class="flex items-center gap-1.5 font-display text-sm font-bold uppercase tracking-[0.1em]">
+                    <component :is="d.icon" :size="14" class="text-accent" aria-hidden="true" /> {{ d.label }}
+                  </h3>
+                  <component
+                    :is="youtubeUrl(d) ? 'a' : 'span'"
+                    :href="youtubeUrl(d) ?? undefined"
+                    :target="youtubeUrl(d) ? '_blank' : undefined"
+                    :rel="youtubeUrl(d) ? 'noopener' : undefined"
+                    :title="youtubeUrl(d) ? 'Watch it on YouTube' : undefined"
+                    class="mt-1 inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 font-display text-[0.625rem] font-bold uppercase tracking-widest"
+                    :class="[TONE[dockState(d).tone], youtubeUrl(d) ? 'transition-opacity duration-150 hover:opacity-80' : '']"
+                  >
+                    <BellRing v-if="dockState(d).tone === 'turn'" :size="10" aria-hidden="true" />
+                    <LoaderCircle v-else-if="dockState(d).tone === 'live'" :size="10" class="animate-spin" aria-hidden="true" />
+                    <Check v-else-if="dockState(d).tone === 'done'" :size="10" aria-hidden="true" />
+                    {{ dockState(d).text }}
+                    <ExternalLink v-if="youtubeUrl(d)" :size="9" aria-hidden="true" />
+                  </component>
+                </div>
+                <div class="flex flex-col items-end gap-1.5 self-start">
+                  <NuxtLink
+                    :to="`/admin/matches/${matchId}${d.tool.path}`"
+                    class="grid size-7 place-items-center rounded-lg text-ink-subtle transition-colors duration-150 hover:bg-bg-deep hover:text-ink"
+                    :title="`Open the ${d.tool.label}`"
+                    :aria-label="`Open the ${d.tool.label}`"
+                  >
+                    <Wand2 :size="14" aria-hidden="true" />
+                  </NuxtLink>
+                  <!-- In the chain: a switch. -->
+                  <button
+                    v-if="d.kind"
+                    type="button"
+                    role="switch"
+                    :aria-checked="included(d.kind)"
+                    :aria-label="`${d.label} in the chain`"
+                    :title="included(d.kind) ? 'In the chain: click to leave it out' : 'Left out: click to make it in the chain'"
+                    class="relative h-4 w-7 rounded-full transition-colors duration-200"
+                    :class="included(d.kind) ? 'bg-brand' : 'bg-line-strong'"
+                    @click="toggleSkip(d.kind)"
+                  >
+                    <span class="absolute top-0.5 size-3 rounded-full bg-white shadow-sm transition-[left] duration-200 ease-brand" :class="included(d.kind) ? 'left-3.5' : 'left-0.5'" />
+                  </button>
+                </div>
+              </div>
+
+              <!-- The steps, as a timeline. -->
+              <ol class="flex flex-1 flex-col px-3 pb-3">
+                <li
+                  v-for="(id, j) in d.steps"
+                  :key="id"
+                  class="relative pb-3 pl-9 last:pb-0 transition-opacity duration-200"
+                  :class="step(id).status === 'todo' && !ready(byId[id]) ? 'opacity-50' : ''"
+                >
+                  <span v-if="j < d.steps.length - 1" class="absolute bottom-0 left-[11px] top-7 w-px" :class="step(id).status === 'done' ? 'bg-brand/70' : 'bg-line'" aria-hidden="true" />
+                  <span class="absolute left-0 top-0 grid size-6 place-items-center overflow-hidden rounded-lg" :class="NODE[nodeTone(id)]">
+                    <span v-if="nodeTone(id) === 'turn'" class="absolute inset-0 rounded-lg bg-accent motion-safe:animate-ping" style="animation-duration: 1.8s" aria-hidden="true" />
+                    <Check v-if="step(id).status === 'done'" :size="12" class="relative" aria-hidden="true" />
+                    <CircleAlert v-else-if="step(id).status === 'error'" :size="12" class="relative" aria-hidden="true" />
+                    <component :is="STEP_ICON[id]" v-else :size="12" class="relative" aria-hidden="true" />
+                  </span>
+
+                  <div class="flex min-h-6 items-center gap-2">
+                    <div class="min-w-0 flex-1">
+                      <p class="text-sm font-medium leading-tight">{{ byId[id].label }}</p>
+                      <p class="truncate text-[0.6875rem] leading-tight" :class="step(id).status === 'error' ? 'text-accent' : 'text-ink-subtle'" :title="detailOf(id)">{{ detailOf(id) }}</p>
+                    </div>
+                    <template v-if="liveFor(id)?.state === 'running' && liveFor(id)!.jobId">
+                      <button
+                        type="button"
+                        class="grid size-7 place-items-center rounded-lg text-ink-subtle transition-colors duration-150 hover:bg-bg-deep hover:text-ink"
+                        :title="liveFor(id)!.paused ? 'Resume the render' : 'Pause the render (it stays where it is)'"
+                        :aria-label="liveFor(id)!.paused ? 'Resume the render' : 'Pause the render'"
+                        @click="pauseRender(id, !liveFor(id)!.paused)"
+                      >
+                        <Play v-if="liveFor(id)!.paused" :size="13" aria-hidden="true" />
+                        <Pause v-else :size="13" aria-hidden="true" />
+                      </button>
+                      <button
+                        type="button"
+                        class="grid size-7 place-items-center rounded-lg text-ink-subtle transition-colors duration-150 hover:bg-accent/15 hover:text-accent"
+                        title="Cancel the render (change the edit, then Render again: the pieces already cut are kept when they did not change)"
+                        aria-label="Cancel the render"
+                        @click="cancelRender(id)"
+                      >
+                        <Square :size="12" aria-hidden="true" />
+                      </button>
+                    </template>
+                    <span v-if="step(id).status === 'running' || (liveFor(id) && liveFor(id)!.state !== 'error')" class="font-mono text-xs tabular-nums">{{ Math.round(progressOf(id) * 100) }}%<template v-if="leftOf(id) !== null"> · {{ formatTimeLeft(leftOf(id)!) }}</template></span>
+                    <span v-else-if="step(id).status !== 'done' && leftOf(id) !== null" class="font-mono text-xs tabular-nums text-ink-subtle" title="How long it took last time at this quality">~{{ formatTimeLeft(leftOf(id)!) }}</span>
+                    <button
+                      v-else-if="!active && (step(id).status === 'done' || step(id).status === 'error')"
+                      type="button"
+                      class="grid size-7 place-items-center rounded-lg text-ink-subtle transition-colors duration-150 hover:bg-bg-deep hover:text-ink"
+                      :title="`Run ${d.label} · ${byId[id].label} again on the next Start`"
+                      :aria-label="`Redo ${d.label} ${byId[id].label}`"
+                      @click="redo(id)"
+                    >
+                      <RotateCcw :size="13" aria-hidden="true" />
+                    </button>
+                  </div>
+
+                  <!-- Machine step: a thin bar. -->
+                  <div v-if="(!byId[id].human && step(id).status === 'running') || (liveFor(id) && liveFor(id)!.state !== 'error')" class="mt-2 h-1 overflow-hidden rounded-full bg-bg-deep">
+                    <div class="h-full rounded-full bg-gradient-to-r from-brand to-accent transition-[width] duration-500 ease-brand" :style="{ width: `${Math.max(2, progressOf(id) * 100)}%` }" />
+                  </div>
+
+                  <!-- One way forward per step. -->
+                  <button
+                    v-if="!active && id === 'download' && (step(id).status !== 'done' || !source.cached.value) && step(id).status !== 'running'"
+                    type="button"
+                    class="btn btn-sm btn-ghost mt-2 w-full"
+                    :disabled="!match?.youtube_video_id"
+                    :title="`Download the raw at ${state.height === 2160 ? '4K' : `${state.height}p`} (the Quality setting), nothing else`"
+                    @click="renderOnly(id)"
+                  >
+                    <Download :size="13" aria-hidden="true" /> Download source
+                  </button>
+                  <button
+                    v-if="!active && (id === 'yt-render' || id === 'hl-render') && step(id).status !== 'running' && !liveFor(id)"
+                    type="button"
+                    class="btn btn-sm btn-ghost mt-2 w-full"
+                    :disabled="step('tag').status !== 'done' || !match?.youtube_video_id"
+                    :title="step('tag').status !== 'done' ? 'Tag the match first' : `Render the ${d.label} video only${step('download').status === 'done' ? '' : ' (downloads the raw first)'}`"
+                    @click="renderOnly(id)"
+                  >
+                    <Play :size="13" aria-hidden="true" /> {{ step(id).status === 'done' ? 'Render again' : 'Render' }}
+                  </button>
+                  <NuxtLink v-else-if="!active && id === 'sh-make' && step(id).status !== 'waiting' && !liveFor(id)" :to="OPEN[id]!.to" class="btn btn-sm btn-ghost mt-2 w-full">
+                    <Smartphone :size="13" aria-hidden="true" /> Pick &amp; render
+                  </NuxtLink>
+                  <NuxtLink v-if="id === 'tag' && step(id).status !== 'waiting'" :to="OPEN.tag!.to" class="btn btn-sm btn-ghost mt-2 w-full">
+                    <Tag :size="13" aria-hidden="true" /> {{ step(id).status === 'done' ? 'Edit the tags' : 'Open the Tagger' }}
+                  </NuxtLink>
+                  <NuxtLink v-if="step(id).status === 'waiting' && OPEN[id] && !liveFor(id)" :to="OPEN[id]!.to" class="btn btn-sm btn-primary mt-2 w-full">
+                    Open the {{ OPEN[id]!.label }}
+                  </NuxtLink>
+
+                  <!-- Upload: to YouTube from here, or by hand with the folder and the text. -->
+                  <template v-if="byId[id].upload && kits[byId[id].upload!] && step(id).status !== 'done' && ready(byId[id])">
+                    <div v-if="uploads[byId[id].upload!]?.state === 'running' || uploads[byId[id].upload!]?.state === 'done'" class="mt-2">
+                      <div class="h-1 overflow-hidden rounded-full bg-bg-deep">
+                        <div class="h-full rounded-full bg-gradient-to-r from-brand to-accent transition-[width] duration-500 ease-brand" :style="{ width: `${Math.max(2, uploads[byId[id].upload!]!.progress * 100)}%` }" />
+                      </div>
+                      <p class="mt-1 flex justify-between text-[0.6875rem] text-ink-subtle">
+                        <span class="truncate">{{ uploads[byId[id].upload!]!.message }}</span>
+                        <span class="font-mono tabular-nums text-ink">{{ Math.round(uploads[byId[id].upload!]!.progress * 100) }}%</span>
+                      </p>
+                    </div>
+                    <form v-else-if="forms[byId[id].upload!]?.open" class="mt-2 flex flex-col gap-2.5 rounded-xl border border-line bg-bg p-3" @submit.prevent="startUpload(byId[id].upload!)">
+                      <label class="block">
+                        <span class="flex justify-between text-[0.6875rem] text-ink-subtle">Title <span class="font-mono tabular-nums" :class="forms[byId[id].upload!]!.title.length > 100 ? 'text-accent' : ''">{{ forms[byId[id].upload!]!.title.length }}/100</span></span>
+                        <input v-model="forms[byId[id].upload!]!.title" maxlength="100" required class="field mt-1 text-sm">
+                      </label>
+                      <label class="block">
+                        <span class="text-[0.6875rem] text-ink-subtle">Description</span>
+                        <textarea v-model="forms[byId[id].upload!]!.description" rows="4" maxlength="5000" class="field mt-1 font-mono text-[0.6875rem]" />
+                      </label>
+                      <fieldset>
+                        <legend class="text-[0.6875rem] text-ink-subtle">Visibility</legend>
+                        <div class="mt-1 grid grid-cols-3 gap-1 rounded-lg border border-line bg-bg-deep p-1">
+                          <label v-for="p in PRIVACY" :key="p.id" class="cursor-pointer rounded-md py-1 text-center text-xs transition-colors duration-150 has-[:checked]:bg-brand has-[:checked]:text-on-brand has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-accent">
+                            <input v-model="forms[byId[id].upload!]!.privacy" type="radio" :value="p.id" class="sr-only">{{ p.label }}
+                          </label>
+                        </div>
+                      </fieldset>
+                      <fieldset>
+                        <legend class="text-[0.6875rem] text-ink-subtle">Made for kids? (required by YouTube)</legend>
+                        <div class="mt-1 flex flex-col gap-1 text-xs">
+                          <label class="flex items-center gap-2"><input v-model="forms[byId[id].upload!]!.madeForKids" type="radio" :value="false" required class="accent-[var(--ui-accent)]"> No, it's not made for kids</label>
+                          <label class="flex items-center gap-2"><input v-model="forms[byId[id].upload!]!.madeForKids" type="radio" :value="true" class="accent-[var(--ui-accent)]"> Yes, it's made for kids</label>
+                        </div>
+                      </fieldset>
+                      <div class="flex gap-1.5">
+                        <button type="submit" class="btn btn-sm btn-primary flex-1" :disabled="!formValid(forms[byId[id].upload!])">
+                          <UiYouTubeGlyph :size="14" /> Upload to YouTube
+                        </button>
+                        <button type="button" class="btn btn-sm btn-ghost" @click="forms[byId[id].upload!]!.open = false">Cancel</button>
+                      </div>
+                    </form>
+                    <p v-if="uploads[byId[id].upload!]?.state === 'error'" class="mt-2 text-[0.6875rem] text-accent">{{ uploads[byId[id].upload!]!.message }}</p>
+                    <div v-if="!forms[byId[id].upload!]?.open && uploads[byId[id].upload!]?.state !== 'running'" class="mt-2 flex items-center gap-1">
+                      <button
+                        v-if="!notes[byId[id].upload!]?.videoId"
+                        type="button"
+                        class="btn btn-sm btn-primary min-w-0 flex-1"
+                        :disabled="byId[id].upload === 'highlights' && !linkedOf('match')"
+                        :title="byId[id].upload === 'highlights' && !linkedOf('match') ? 'The full video goes up first' : 'Upload this video to your YouTube channel'"
+                        @click="openForm(byId[id].upload!)"
+                      >
+                        <UiYouTubeGlyph :size="14" /> Upload
+                      </button>
+                      <span v-else class="flex-1" />
+                      <button v-if="step(id).status === 'waiting'" type="button" class="grid size-8 place-items-center rounded-lg text-ink-subtle transition-colors duration-150 hover:bg-bg-deep hover:text-ink" title="Look for it on the channel now" aria-label="Check the channel now" @click="wakeAll">
+                        <RefreshCw :size="13" aria-hidden="true" />
+                      </button>
+                      <button type="button" class="grid size-8 place-items-center rounded-lg text-ink-subtle transition-colors duration-150 hover:bg-bg-deep hover:text-ink" title="Open the folder: the video and its thumbnail, to upload by hand" aria-label="Open the upload folder" @click="openFolder(byId[id].upload!)">
+                        <FolderOpen :size="14" aria-hidden="true" />
+                      </button>
+                      <button type="button" class="grid size-8 place-items-center rounded-lg text-ink-subtle transition-colors duration-150 hover:bg-bg-deep hover:text-ink" title="Copy the title" :aria-label="`Copy the ${d.label} title`" @click="copy(kits[byId[id].upload!]!.title, `${id}-t`)">
+                        <Check v-if="copied === `${id}-t`" :size="14" class="text-accent" aria-hidden="true" /><Copy v-else :size="14" aria-hidden="true" />
+                      </button>
+                      <button type="button" class="grid size-8 place-items-center rounded-lg text-ink-subtle transition-colors duration-150 hover:bg-bg-deep hover:text-ink" title="Copy the description" :aria-label="`Copy the ${d.label} description`" @click="copy(kits[byId[id].upload!]!.description, `${id}-d`)">
+                        <Check v-if="copied === `${id}-d`" :size="14" class="text-accent" aria-hidden="true" /><AlignLeft v-else :size="14" aria-hidden="true" />
+                      </button>
+                      <a href="https://studio.youtube.com" target="_blank" rel="noopener" class="grid size-8 place-items-center rounded-lg text-ink-subtle transition-colors duration-150 hover:bg-bg-deep hover:text-ink" title="YouTube Studio" aria-label="Open YouTube Studio">
+                        <ExternalLink :size="14" aria-hidden="true" />
+                      </a>
+                    </div>
+                    <p v-if="folderError[byId[id].upload!] || kits[byId[id].upload!]!.folderError" class="mt-1 text-[0.6875rem] text-accent">
+                      {{ folderError[byId[id].upload!] || kits[byId[id].upload!]!.folderError }}
+                    </p>
+                  </template>
+
+                  <!-- End screen and card, set in Studio after the upload (match and highlights). -->
+                  <div v-if="byId[id].upload && byId[id].upload !== 'shorts' && linkedOf(byId[id].upload!)" class="mt-2 flex items-center gap-1.5 text-[0.6875rem] text-ink-muted">
+                    <span class="min-w-0 flex-1 truncate" :class="notes[byId[id].upload!]?.studio?.startsWith('Studio') ? 'text-accent' : ''" :title="notes[byId[id].upload!]?.studio ?? ''">
+                      {{ studioBusy[byId[id].upload!] ? 'Setting up the end screen in Studio…' : notes[byId[id].upload!]?.studio ?? 'End screen not set up yet' }}
+                    </span>
+                    <button type="button" class="btn btn-sm btn-ghost !min-h-7 !px-2" :disabled="studioBusy[byId[id].upload!]" title="Set the end screen (and the highlights' card) in Studio now" @click="redoStudio(byId[id].upload!)">
+                      End screen
+                    </button>
+                    <button v-if="notes[byId[id].upload!]?.studio?.includes('signed out')" type="button" class="btn btn-sm btn-ghost !min-h-7 !px-2" title="Opens Studio in the automation's own Chrome: sign in once, close it, then retry" @click="studioSignIn">
+                      Sign in
+                    </button>
+                  </div>
+                </li>
+              </ol>
+
+              <!-- The raw's source on disk: gigabytes, deleted by hand. -->
+              <div v-if="!d.kind && source.cached.value" class="mt-auto border-t border-line px-3 py-2">
+                <button
+                  type="button"
+                  class="flex w-full items-center justify-center gap-1.5 rounded-lg py-1 text-[0.6875rem] transition-colors duration-150"
+                  :class="confirmDelete ? 'bg-accent text-white' : 'text-ink-subtle hover:text-accent'"
+                  :disabled="active"
+                  title="Delete the downloaded video from this machine (it stays on YouTube)"
+                  @click="deleteSource"
+                >
+                  <Trash2 :size="12" aria-hidden="true" /> {{ confirmDelete ? 'Click again to delete' : 'Delete source' }}
+                </button>
+              </div>
+            </section>
+          </div>
+        </div>
+      </div>
+    </section>
 
     <!-- The tool a render runs through, out of sight. -->
     <div v-if="mounted" class="hidden" aria-hidden="true">

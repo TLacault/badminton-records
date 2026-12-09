@@ -133,7 +133,7 @@ function goTo(value: string) {
     </AdminToolHeader>
 
     <!-- Every raw of the day, each with its own chain. -->
-    <div class="mt-8 flex flex-col gap-10">
+    <div class="mt-6 flex flex-col gap-3">
       <AdminPipeline
         v-for="m in raws"
         :key="m.id"
