@@ -1,5 +1,5 @@
 /**
- * New uploads come in by themselves: once a minute, while any admin page is
+ * New uploads come in by themselves: every ten minutes, while any admin page is
  * open, the channel is looked at (/api/youtube/poll, one quota unit when
  * nothing is new). A new raw starts downloading at once on a host that can
  * (the laptop under `pnpm dev:hosted`: yt-dlp and ffmpeg are there), so it is
@@ -9,7 +9,7 @@ export function useAutoImport() {
   const last = useState<{ at: number, imported: number, downloading: string[] } | null>('auto-import', () => null)
   if (import.meta.server) return last
 
-  const EVERY = 60_000
+  const EVERY = 10 * 60_000
   const STAMP = 'ust-auto-import-at'
   const { caps, refresh: refreshCaps } = useReelCapabilities()
 

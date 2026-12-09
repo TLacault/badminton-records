@@ -3,12 +3,12 @@ import { importChannel, youtubeAuth } from '../../utils/channelImport'
 import { latestPlaylistIds, resolveUploadsPlaylist } from '../../utils/youtube'
 
 /**
- * The once-a-minute look for new uploads (the admin pages call it while open).
+ * The every-ten-minutes look for new uploads (the admin pages call it while open).
  * Cheap on purpose: the uploads playlist id is kept, and the look is one
  * playlistItems page (1 quota unit) against the ids the library holds. Only an
  * id never seen before runs the full import. An upload the import leaves out
  * (still private, processing) is remembered, so it does not re-run the import
- * every minute until it goes up.
+ * at every look until it goes up.
  */
 let playlist: { handle: string, id: string } | null = null
 const tried = new Set<string>()

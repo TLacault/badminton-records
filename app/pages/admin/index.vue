@@ -134,9 +134,9 @@ async function setTaggingStatus(id: string, next: string) {
 
 <template>
   <div>
-    <AdminToolHeader :icon="Video" title="Videos" :subtitle="`${counts.total} imported · ${counts.tagged} edited · ${counts.published} published · new uploads come in every minute`">
+    <AdminToolHeader :icon="Video" title="Videos" :subtitle="`${counts.total} imported · ${counts.tagged} edited · ${counts.published} published · new uploads come in every 10 min`">
       <template #actions>
-        <button data-testid="yt-import" :disabled="importing" class="btn btn-sm btn-ghost" title="Look now instead of at the next minute" @click="importFromYouTube">
+        <button data-testid="yt-import" :disabled="importing" class="btn btn-sm btn-ghost" title="Look now instead of waiting for the next check" @click="importFromYouTube">
           <RefreshCw :size="14" :class="importing ? 'animate-spin' : ''" aria-hidden="true" />
           {{ importing ? 'Importing…' : 'Import now' }}
         </button>

@@ -20,7 +20,7 @@ const shortName = computed(() => {
 // Opt-in per page via `definePageMeta({ wide: true })`. Only the tagging page
 // wants the full viewport; the rest stay readable at a fixed measure.
 const route = useRoute()
-// New uploads come in by themselves while an admin page is open; a new raw starts downloading on the laptop.
+// New uploads come in by themselves (every 10 min) while an admin page is open; a new raw starts downloading on the laptop.
 useAutoImport()
 const wide = computed(() => route.meta.wide === true)
 /** A match's four tools share one bar, kept here so it stays put while you switch. */
