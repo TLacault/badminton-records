@@ -14,13 +14,7 @@ definePageMeta({ middleware: 'admin', layout: 'admin' })
       Videos
     </NuxtLink>
 
-    <p class="eyebrow mt-4">
-      <Plus :size="15" aria-hidden="true" />
-      New
-    </p>
-    <h1 class="mt-2 font-display text-4xl font-bold uppercase leading-none tracking-tight">
-      New match
-    </h1>
+    <AdminToolHeader class="mt-4" :icon="Plus" title="New match" subtitle="A match filmed elsewhere, or one to tag by hand" />
 
     <MatchForm class="mt-8" :match-id="null" />
   </div>

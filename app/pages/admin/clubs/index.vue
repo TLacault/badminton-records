@@ -139,32 +139,14 @@ const fields: TextField[] = [
 
 <template>
   <div>
-    <div class="flex flex-wrap items-end justify-between gap-4">
-      <div>
-        <p class="eyebrow">
-          <Building2 :size="15" aria-hidden="true" />
-          Reference
-        </p>
-        <h1 class="mt-2 font-display text-4xl font-bold uppercase leading-none tracking-tight">
-          Clubs
-        </h1>
-      </div>
-      <div class="flex items-center gap-3">
-        <p class="text-sm text-ink-subtle">
-          <span class="tabular-nums">{{ clubs?.length ?? 0 }}</span> listed
-        </p>
-        <button
-          type="button"
-          data-testid="c-refresh"
-          class="btn btn-ghost"
-          :disabled="busy"
-          @click="reimport"
-        >
-          <RefreshCw :size="16" :class="busy ? 'animate-spin' : ''" aria-hidden="true" />
+    <AdminToolHeader :icon="Building2" title="Clubs" :subtitle="`${clubs?.length ?? 0} listed`">
+      <template #actions>
+        <button type="button" data-testid="c-refresh" class="btn btn-sm btn-ghost" :disabled="busy" @click="reimport">
+          <RefreshCw :size="14" :class="busy ? 'animate-spin' : ''" aria-hidden="true" />
           Refresh from badiste
         </button>
-      </div>
-    </div>
+      </template>
+    </AdminToolHeader>
 
     <p v-if="imported" data-testid="c-imported" class="mt-4 text-sm text-ink-muted">
       {{ imported }}

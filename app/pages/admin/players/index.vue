@@ -224,33 +224,21 @@ const rows = computed(() => sortPlayers(players.value ?? [], sortKey.value, dire
 
 <template>
   <div>
-    <div class="flex flex-wrap items-end justify-between gap-4">
-      <div>
-        <p class="eyebrow">
-          <UsersRound :size="15" aria-hidden="true" />
-          Roster
-        </p>
-        <h1 class="mt-2 font-display text-4xl font-bold uppercase leading-none tracking-tight">
-          Players
-        </h1>
-      </div>
-      <div class="flex items-center gap-3">
-        <p class="text-sm text-ink-subtle">
-          <span class="tabular-nums">{{ players?.length ?? 0 }}</span> on the roster
-        </p>
+    <AdminToolHeader :icon="UsersRound" title="Players" :subtitle="`${players?.length ?? 0} on the roster`">
+      <template #actions>
         <button
           type="button"
           data-testid="p-refresh"
-          class="btn btn-ghost"
+          class="btn btn-sm btn-ghost"
           :disabled="syncing"
           title="Re-read ranks and club from MyFFBaD for every player with a licence number"
           @click="syncFromMyffbad"
         >
-          <RefreshCw :size="16" :class="syncing ? 'animate-spin' : ''" aria-hidden="true" />
+          <RefreshCw :size="14" :class="syncing ? 'animate-spin' : ''" aria-hidden="true" />
           Refresh from MyFFBaD
         </button>
-      </div>
-    </div>
+      </template>
+    </AdminToolHeader>
 
     <p v-if="syncResult" data-testid="p-synced" class="mt-4 text-sm text-ink-muted">
       {{ syncResult }}

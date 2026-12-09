@@ -101,17 +101,7 @@ async function remove(id: string, label: string) {
 
 <template>
   <div class="mx-auto max-w-2xl">
-    <p class="eyebrow">
-      <Tags :size="15" aria-hidden="true" />
-      Vocabulary
-    </p>
-    <h1 class="mt-2 font-display text-4xl font-bold uppercase leading-none tracking-tight">
-      Match types
-    </h1>
-    <p class="mt-3 text-sm text-ink-muted">
-      The tag printed above every video. Add whatever the club actually plays —
-      nothing here needs a deploy.
-    </p>
+    <AdminToolHeader :icon="Tags" title="Match types" subtitle="The tag printed above every video: add whatever the club plays." />
 
     <p
       v-if="error"

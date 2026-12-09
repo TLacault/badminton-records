@@ -946,7 +946,7 @@ function nodeTone(id: StepId): NodeTone {
   return ready(byId[id]) ? 'ready' : 'blocked'
 }
 const NODE: Record<NodeTone, string> = {
-  done: 'bg-ink/10 text-ink-muted',
+  done: 'bg-accent/15 text-accent/90',
   turn: 'bg-accent text-white shadow-[var(--ui-glow-strong)]',
   live: 'bg-accent-soft text-accent ring-1 ring-inset ring-accent/40',
   error: 'border border-accent text-accent',
@@ -963,7 +963,7 @@ const nodeTitle = (id: StepId) => `${DOCK_OF[id].label} · ${byId[id].label}${de
 const TONE = {
   turn: 'bg-accent text-white',
   live: 'bg-accent-soft text-accent',
-  done: 'bg-ink/10 text-ink-muted',
+  done: 'bg-accent/15 text-accent',
   error: 'bg-accent text-white',
   idle: 'bg-bg-deep text-ink-subtle',
 } as const
@@ -1018,7 +1018,7 @@ const TONE = {
     </template>
 
     <section
-      class="rounded-2xl border bg-panel transition-[border-color,box-shadow] duration-300 hover:border-line-strong"
+      class="animate-rise rounded-2xl border bg-panel transition-[border-color,box-shadow] duration-300 hover:border-line-strong hover:shadow-[0_18px_50px_-32px_var(--ui-accent)]"
       :class="[compact ? '' : 'mt-5', turns ? 'border-accent/60' : active ? 'border-line-strong' : 'border-line']"
       :style="turns ? 'box-shadow: var(--ui-glow-soft)' : undefined"
       :aria-label="match.youtube_title || match.title"
@@ -1114,7 +1114,7 @@ const TONE = {
 
       <!-- How far the chain is. -->
       <div class="mx-3 h-0.5 overflow-hidden rounded-full bg-bg-deep sm:mx-4" aria-hidden="true">
-        <div class="h-full rounded-full transition-[width] duration-700 ease-brand" :class="active ? 'bg-gradient-to-r from-brand to-accent shadow-[var(--ui-glow-strong)]' : 'bg-ink/30'" :style="{ width: `${counted.length ? (doneCount / counted.length) * 100 : 0}%` }" />
+        <div class="h-full rounded-full transition-[width] duration-700 ease-brand" :class="active ? 'shimmer bg-gradient-to-r from-brand to-accent shadow-[var(--ui-glow-strong)]' : allDone ? 'bg-gradient-to-r from-brand/70 to-accent/70' : 'bg-gradient-to-r from-brand/50 to-accent/50'" :style="{ width: `${counted.length ? (doneCount / counted.length) * 100 : 0}%` }" />
       </div>
 
       <!-- The four cards; folded on a session screen. -->
@@ -1134,7 +1134,7 @@ const TONE = {
               v-for="d in DOCKS"
               :key="d.id"
               :ref="el => el ? dockEls.set(d.id, el as HTMLElement) : dockEls.delete(d.id)"
-              class="flex scroll-mt-24 flex-col rounded-2xl border bg-bg-deep/40 transition-[border-color,box-shadow,opacity] duration-300"
+              class="flex scroll-mt-24 flex-col rounded-2xl border bg-bg-deep/40 transition-[border-color,box-shadow,opacity] duration-300 hover:border-accent/30"
               :class="[
                 dockState(d).tone === 'turn' || dockState(d).tone === 'error' ? 'border-accent/70' : dockState(d).tone === 'live' ? 'border-line-strong' : 'border-line',
                 d.kind && !included(d.kind) ? 'opacity-60' : '',
@@ -1191,7 +1191,7 @@ const TONE = {
                     :aria-label="`${d.label} in the chain`"
                     :title="included(d.kind) ? 'In the chain: click to leave it out' : 'Left out: click to make it in the chain'"
                     class="relative h-4 w-7 rounded-full transition-colors duration-200"
-                    :class="included(d.kind) ? 'bg-ink/60' : 'bg-line-strong'"
+                    :class="included(d.kind) ? 'bg-brand shadow-[0_0_12px_-3px_var(--ui-accent)]' : 'bg-line-strong'"
                     @click="toggleSkip(d.kind)"
                   >
                     <span class="absolute top-0.5 size-3 rounded-full bg-white shadow-sm transition-[left] duration-200 ease-brand" :class="included(d.kind) ? 'left-3.5' : 'left-0.5'" />
@@ -1207,7 +1207,7 @@ const TONE = {
                   class="relative pb-3 pl-9 last:pb-0 transition-opacity duration-200"
                   :class="step(id).status === 'todo' && !ready(byId[id]) ? 'opacity-50' : ''"
                 >
-                  <span v-if="j < d.steps.length - 1" class="absolute bottom-0 left-[11px] top-7 w-px" :class="step(id).status === 'done' ? 'bg-ink/25' : 'bg-line'" aria-hidden="true" />
+                  <span v-if="j < d.steps.length - 1" class="absolute bottom-0 left-[11px] top-7 w-px" :class="step(id).status === 'done' ? 'bg-accent/35' : 'bg-line'" aria-hidden="true" />
                   <span class="absolute left-0 top-0 grid size-6 place-items-center overflow-hidden rounded-lg" :class="NODE[nodeTone(id)]">
                     <span v-if="nodeTone(id) === 'turn'" class="absolute inset-0 rounded-lg bg-accent motion-safe:animate-ping" style="animation-duration: 1.8s" aria-hidden="true" />
                     <Check v-if="step(id).status === 'done'" :size="12" class="relative" aria-hidden="true" />
@@ -1257,7 +1257,7 @@ const TONE = {
 
                   <!-- Machine step: a thin bar. -->
                   <div v-if="(!byId[id].human && step(id).status === 'running') || (liveFor(id) && liveFor(id)!.state !== 'error')" class="mt-2 h-1 overflow-hidden rounded-full bg-bg-deep">
-                    <div class="h-full rounded-full bg-gradient-to-r from-brand to-accent transition-[width] duration-500 ease-brand" :style="{ width: `${Math.max(2, progressOf(id) * 100)}%` }" />
+                    <div class="shimmer h-full rounded-full bg-gradient-to-r from-brand to-accent shadow-[0_0_10px_-2px_var(--ui-accent)] transition-[width] duration-500 ease-brand" :style="{ width: `${Math.max(2, progressOf(id) * 100)}%` }" />
                   </div>
 
                   <!-- One way forward per step. -->

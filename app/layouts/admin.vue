@@ -20,6 +20,8 @@ const shortName = computed(() => {
 // Opt-in per page via `definePageMeta({ wide: true })`. Only the tagging page
 // wants the full viewport; the rest stay readable at a fixed measure.
 const route = useRoute()
+// New uploads come in by themselves while an admin page is open; a new raw starts downloading on the laptop.
+useAutoImport()
 const wide = computed(() => route.meta.wide === true)
 /** A match's four tools share one bar, kept here so it stays put while you switch. */
 const matchTool = computed(() => route.meta.matchTool as 'view' | 'pipeline' | 'tag' | 'publish' | 'highlights' | 'shorts' | 'setup' | undefined)
@@ -49,6 +51,8 @@ async function signOut() {
     <UiAmbientBackdrop />
 
     <header class="sticky top-0 z-50 border-b border-line bg-bg/75 backdrop-blur-xl backdrop-saturate-150">
+      <!-- A thin ember along the header's foot. -->
+      <span class="pointer-events-none absolute inset-x-0 -bottom-px h-px bg-gradient-to-r from-transparent via-accent/60 to-transparent" aria-hidden="true" />
       <nav
         class="mx-auto flex min-h-16 flex-wrap items-center gap-x-1.5 gap-y-2 px-3 py-2 sm:gap-x-3 sm:px-6"
         :class="wide ? 'max-w-none' : 'max-w-6xl'"
@@ -70,7 +74,7 @@ async function signOut() {
               :to="link.to"
               class="inline-flex min-h-10 items-center gap-2 rounded-lg px-2 font-display text-sm font-semibold uppercase tracking-[0.08em] transition-[color,background-color] duration-200 ease-brand sm:px-3"
               :class="isActive(link)
-                ? 'bg-accent-soft text-accent'
+                ? 'bg-accent-soft text-accent shadow-[0_0_18px_-8px_var(--ui-accent)]'
                 : 'text-ink-muted hover:text-ink'"
               :aria-current="isActive(link) ? 'page' : undefined"
             >

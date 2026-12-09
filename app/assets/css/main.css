@@ -409,7 +409,8 @@
   border: 1px solid color-mix(in oklab, var(--ui-accent) 55%, transparent);
   box-shadow:
     0 1px 0 rgb(255 255 255 / 0.12) inset,
-    0 6px 18px -10px color-mix(in oklab, var(--ui-accent) 80%, transparent);
+    0 6px 18px -10px color-mix(in oklab, var(--ui-accent) 80%, transparent),
+    0 0 26px -10px color-mix(in oklab, var(--ui-accent) 70%, transparent);
 
   &::after {
     content: '';
@@ -649,4 +650,24 @@
 /* Motion stays out of the way of anyone who asked for less. */
 @media (prefers-reduced-motion: reduce) {
   .btn-primary::after { display: none; }
+}
+
+/*
+  Work in progress: a light runs along the bar while it moves. Put on the
+  filled part of a progress bar, or on anything that is busy right now.
+*/
+@utility shimmer {
+  position: relative;
+  overflow: hidden;
+  &::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    background: linear-gradient(90deg, transparent, rgb(255 255 255 / 0.45), transparent);
+    width: 40%;
+    animation: sweep 1.6s var(--ease-brand) infinite;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .shimmer::after { animation: none; display: none; }
 }

@@ -2,7 +2,8 @@
 import type { Component } from 'vue'
 
 /**
- * The first line of every Create tool (Tag, YouTube, Highlights, Shorts):
+ * The first line of every admin page, library and tools alike (Videos, Players,
+ * Clubs, Types, New match, Setup, Tag, YouTube, Highlights, Shorts, Pipeline):
  * the tool's icon and the video's title on the left, the tool's history
  * (undo, redo, reset, save state) on the right. Under it, every tool uses the
  * tagger's grid: `grid gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(30rem,42rem)]`,
@@ -12,10 +13,11 @@ defineProps<{ icon: Component, title?: string, subtitle?: string | null }>()
 </script>
 
 <template>
-  <header class="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
+  <header class="animate-rise flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
     <div class="flex min-w-0 flex-1 items-center gap-3">
-      <span class="grid size-10 shrink-0 place-items-center rounded-xl bg-brand text-on-brand" style="box-shadow: var(--ui-glow-soft)">
-        <component :is="icon" :size="18" aria-hidden="true" />
+      <span class="relative grid size-10 shrink-0 place-items-center rounded-xl bg-brand bg-gradient-to-br from-accent to-brand text-on-brand shadow-[0_8px_24px_-10px_var(--ui-accent)]">
+        <span class="absolute inset-0 rounded-xl motion-safe:animate-[glow-pulse_3.2s_ease-in-out_infinite]" style="box-shadow: var(--ui-glow-soft)" aria-hidden="true" />
+        <component :is="icon" :size="18" class="relative" aria-hidden="true" />
       </span>
       <div class="min-w-0 flex-1">
         <slot name="title">

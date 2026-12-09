@@ -310,3 +310,9 @@ export async function setThumbnail(token: string, videoId: string, jpeg: Buffer)
   })
   if (!res.ok) throw new Error(await googleError(res))
 }
+
+/** The newest uploads' ids only: one quota unit, for the minute-by-minute look for new videos. */
+export async function latestPlaylistIds(playlistId: string, auth: YouTubeAuth, count = 15) {
+  const res = await call<{ items: { contentDetails: { videoId: string } }[] }>('playlistItems', { part: 'contentDetails', playlistId, maxResults: count }, auth)
+  return res.items.map(i => i.contentDetails.videoId)
+}
