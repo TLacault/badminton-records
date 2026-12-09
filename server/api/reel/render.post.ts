@@ -113,8 +113,20 @@ function sanitise(raw: Partial<ReelProject>): ReelProject {
   }
 }
 
+/** Black with silence, `seconds` long (cached): a bookend's time without the bookend. */
+async function blankClip(seconds: number): Promise<string> {
+  const path = join(OUT_DIR, `blank-${seconds}.mp4`)
+  if (await exists(path)) return path
+  const part = `${path}.part.mp4`
+  await run('ffmpeg', ['-y', '-v', 'error', '-nostdin', '-f', 'lavfi', '-i', 'color=c=black:s=640x360:r=30', '-f', 'lavfi', '-i', 'anullsrc=r=48000:cl=stereo', '-t', String(seconds), '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-c:a', 'aac', part], () => {})
+  await rename(part, path)
+  return path
+}
+
 export default defineEventHandler(async (event) => {
-  const body = await readBody<{ project?: Partial<ReelProject>, brand?: Partial<ReelBrand>, boards?: BoardState[] }>(event)
+  const body = await readBody<{ project?: Partial<ReelProject>, brand?: Partial<ReelBrand>, boards?: BoardState[], blank?: { intro?: number, outro?: number } | null }>(event)
+  // A landscape Short has no branding but keeps the bookends' time, black, so its music lands where the portrait one does.
+  const blank = body?.blank ? { intro: clamp(body.blank.intro, 0, 30, 0), outro: clamp(body.blank.outro, 0, 30, 0) } : null
   const project = sanitise(body?.project ?? {})
   const brandText = sanitiseBrand(body?.brand)
 
@@ -147,8 +159,8 @@ export default defineEventHandler(async (event) => {
   }))).filter(s => s !== null)
   const [source, intro, outro] = await Promise.all([
     probe(sourceFile),
-    project.intro && brand ? probe(brand.intro) : null,
-    project.outro && brand ? probe(brand.outro) : null,
+    project.intro ? (brand ? probe(brand.intro) : blank?.intro ? probe(await blankClip(blank.intro)) : null) : null,
+    project.outro ? (brand ? probe(brand.outro) : blank?.outro ? probe(await blankClip(blank.outro)) : null) : null,
   ])
 
   // The board as the editor read it from the tagged match: plain numbers only.
@@ -160,7 +172,7 @@ export default defineEventHandler(async (event) => {
 
   // Named after the edit rather than after the moment: exporting the same reel
   // twice is a download, not a re-render.
-  const name = renderName({ project, brand, boards, source: source.duration, hdr: source.hdr, songs: songs.map(s => s.facts.duration) })
+  const name = renderName({ project, brand, blank, boards, source: source.duration, hdr: source.hdr, songs: songs.map(s => s.facts.duration) })
   const outputPath = join(OUT_DIR, `${name}.mp4`)
   const partPath = join(OUT_DIR, `${name}.part.mp4`)
 

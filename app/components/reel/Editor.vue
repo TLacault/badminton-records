@@ -259,7 +259,9 @@ function setFormat(next: 'portrait' | 'landscape') {
   if (next === project.value.orientation) return
   patch({ orientation: next })
 }
-const details = computed(() => project.value.details[orientation.value])
+/** A landscape Short keeps the portrait bookends' choices and time, drawn black. */
+const detailsKey = computed(() => (videoOnly.value ? 'portrait' : orientation.value))
+const details = computed(() => project.value.details[detailsKey.value])
 
 async function draw() {
   drawn.value = null
@@ -281,10 +283,10 @@ async function draw() {
 watch([() => JSON.stringify(brand.value), () => caps.value?.render, orientation, () => JSON.stringify(details.value)], draw, { immediate: true })
 
 const media = (kind: string, id: string | null | undefined) => (id ? `/api/reel/media/${kind}/${id}` : null)
-const bookends = computed(() => (drawn.value ? bookendSeconds(orientation.value, details.value) : {}))
+const bookends = computed(() => (videoOnly.value ? bookendSeconds('portrait', details.value) : drawn.value ? bookendSeconds(orientation.value, details.value) : {}))
 
 function toggleDetails(part: 'intro' | 'outro') {
-  patch({ details: { ...project.value.details, [orientation.value]: { ...details.value, [part]: !details.value[part] } } })
+  patch({ details: { ...project.value.details, [detailsKey.value]: { ...details.value, [part]: !details.value[part] } } })
 }
 
 // ── The edit ────────────────────────────────────────────────────────────────
@@ -627,7 +629,7 @@ async function render(height?: ReelProject['output']['height']) {
     if (height) body.project = { ...body.project, output: { ...body.project.output, height } }
     const started = await $fetch<{ ready: boolean, name: string, job: ReelJob | null }>(
       '/api/reel/render',
-      { method: 'POST', body: { ...body, brand: videoOnly.value ? null : brand.value } },
+      { method: 'POST', body: { ...body, brand: videoOnly.value ? null : brand.value, blank: videoOnly.value ? bookends.value : null } },
     )
     // What follows the render (where the raw footage lands, read by the linked
     // video; the upload folder) is finished by the render ledger, even if this
@@ -824,8 +826,8 @@ useSeoMeta({
             :source-url="footageUrl"
             :video-id="project.videoId"
             :songs="music.songs.value"
-            :intro-url="media('brand', drawn?.intro)"
-            :outro-url="media('brand', drawn?.outro)"
+            :intro-url="videoOnly ? '/blank.mp4' : media('brand', drawn?.intro)"
+            :outro-url="videoOnly ? '/blank.mp4' : media('brand', drawn?.outro)"
             :frame-url="orientation === 'portrait' ? media('brand', drawn?.frame) : null"
             :board-at="videoOnly ? undefined : boardAtSecond"
             :sides="[brand?.outro.s1 ?? '', brand?.outro.s2 ?? '']"
@@ -948,14 +950,14 @@ useSeoMeta({
               <Keyboard :size="14" aria-hidden="true" /> How to edit · mouse and keys <kbd class="ml-1 font-mono text-[0.625rem] text-ink-subtle">?</kbd>
             </button>
             <ReelGuide ref="guide" />
-            <div v-if="!videoOnly" class="mb-4 grid grid-cols-4 gap-1 rounded-xl border border-line bg-bg-deep p-1" role="group" :aria-label="$t('reel.bookends')">
+            <div class="mb-4 grid grid-cols-4 gap-1 rounded-xl border border-line bg-bg-deep p-1" role="group" :aria-label="$t('reel.bookends')">
               <template v-for="b in ['intro', 'outro'] as const" :key="b">
                 <button
                   type="button"
                   class="min-h-8 rounded-lg px-2.5 font-display text-[0.6875rem] font-semibold uppercase tracking-[0.08em] transition-colors duration-200"
                   :class="project[b] ? 'bg-brand text-on-brand' : 'text-ink-muted hover:text-ink'"
                   :aria-pressed="project[b]"
-                  :title="drawn ? undefined : (drawing ? $t('reel.bookendDrawing') : $t('reel.bookendHint'))"
+                  :title="drawn || videoOnly ? undefined : (drawing ? $t('reel.bookendDrawing') : $t('reel.bookendHint'))"
                   @click="patch({ [b]: !project[b] })"
                 >
                   {{ $t(`reel.${b}`) }}
