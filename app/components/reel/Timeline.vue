@@ -639,16 +639,16 @@ function draw() {
     ctx.fillText(`${song.title || 'Song'} · ${Math.round(song.volume * 100)}%`, Math.max(x0 + 8, 6), top + 12, Math.max(0, x1 - Math.max(x0 + 8, 6) - 8))
   })
 
-  // Beat marks down the sound and song lanes (over the shots: the DOM layer).
-  if (marks.value.length) {
-    // Full lines down the footage's sound; ticks on the song lanes' edges, so the waveform's hits stay readable under them.
-    ctx.fillStyle = 'rgba(255,255,255,0.55)'
+  // Beat marks on the music only: a faint line through each song lane, a firmer tick at its edges.
+  if (marks.value.length && props.songs.length) {
     for (const m of visibleMarks.value) {
       const mx = Math.round(x(m))
-      ctx.fillRect(mx, SOUND_TOP, 1, SOUND_H)
       props.songs.forEach((_, i) => {
-        ctx.fillRect(mx, songTop(i), 1, 7)
-        ctx.fillRect(mx, songTop(i) + SONG_H - 7, 1, 7)
+        ctx.fillStyle = 'rgba(255,255,255,0.22)'
+        ctx.fillRect(mx, songTop(i), 1, SONG_H)
+        ctx.fillStyle = 'rgba(255,255,255,0.7)'
+        ctx.fillRect(mx, songTop(i), 1, 6)
+        ctx.fillRect(mx, songTop(i) + SONG_H - 6, 1, 6)
       })
     }
   }
@@ -796,9 +796,5 @@ defineExpose({ zoomBy })
     <p v-if="!pieces.length" class="pointer-events-none absolute inset-0 grid place-items-center text-xs text-ink-subtle">
       {{ $t('reel.ribbonEmpty') }}
     </p>
-    <!-- Beat marks over the shots: where a cut lands on the music. -->
-    <div v-if="visibleMarks.length" class="pointer-events-none absolute left-0" :style="{ top: `${SHOTS_TOP}px`, height: `${TRACK}px`, transform: `translateX(${offset}px)` }">
-      <span v-for="m in visibleMarks" :key="m" class="absolute inset-y-0 w-px bg-white/60 mix-blend-difference" :style="{ left: `${m * pps}px` }" />
-    </div>
   </div>
 </template>

@@ -6,7 +6,7 @@ import type { ThumbnailSpec } from '~/utils/thumbnail'
 import { thumbnailFiles } from '~/utils/thumbnail'
 import { emptyProject } from '~~/shared/reel'
 import { defaultThumbnailLines, familyOf, linkFullMatch, readSettings, thumbnailLines } from '~~/shared/publish'
-import PublishTool from '~/pages/admin/matches/[id]/publish.vue'
+const PublishTool = defineAsyncComponent(() => import('~/pages/admin/matches/[id]/publish.vue'))
 
 /**
  * The whole chain for one raw match, run from this tab, as four docks: the raw
@@ -35,10 +35,11 @@ const { data: match, refresh: refreshMatch } = await useAsyncData(`pipeline-${ma
 })
 
 /** The videos already linked to this raw, for the docks' pictures and links. */
-const { data: linkedVideos, refresh: refreshLinked } = await useAsyncData(`pipeline-linked-${matchId}`, async () => {
+// Not awaited: the lane shows at once, the cards' pictures and links fill in.
+const { data: linkedVideos, refresh: refreshLinked } = useAsyncData(`pipeline-linked-${matchId}`, async () => {
   const { data } = await client.from('matches').select('id, video_kind, youtube_video_id, youtube_title, youtube_thumbnail_url, youtube_published_at').eq('source_match_id', matchId)
   return data ?? []
-})
+}, { lazy: true })
 const linkedOf = (kind: KitKind) => linkedVideos.value?.find(v => v.video_kind === kind) ?? null
 
 // ── Steps ───────────────────────────────────────────────────────────────────
@@ -541,13 +542,14 @@ function picture(d: Dock) {
 // ── Thumbnails from the setup, before anything is rendered ──────────────────
 
 /** The match as the tools read it: players, type, event, for the thumbnails' bands and template. */
-const { data: setup, refresh: refreshSetup } = await useAsyncData(`pipeline-setup-${matchId}`, async () => {
+const { data: setup, refresh: refreshSetup } = useAsyncData(`pipeline-setup-${matchId}`, async () => {
   const [m, participants] = await Promise.all([
     client.from('matches').select('*, match_types(slug, label)').eq('id', matchId).maybeSingle(),
     client.from('match_players').select('slot, player_id, players(*)').eq('match_id', matchId),
   ])
   return { match: m.data, participants: participants.data ?? [] }
-})
+}, { lazy: true })
+watch(setup, () => drawPreviews())
 
 /** What each tool would draw now: the YouTube tool from the saved settings, the clip tools from their projects in this browser. */
 function thumbSpecs(): Partial<Record<KitKind, ThumbnailSpec>> {
@@ -911,6 +913,11 @@ function setOpen(value: boolean) {
   localStorage.setItem(OPEN_KEY, value ? '1' : '0')
 }
 const expanded = computed(() => !props.compact || open.value)
+/** On a session screen the whole head folds and unfolds; its buttons and links keep their own job. */
+function onHead(event: MouseEvent) {
+  if (!props.compact || (event.target as HTMLElement).closest('a, button, input, select, label, [role=tooltip]')) return
+  setOpen(!open.value)
+}
 
 const dockEls = new Map<string, HTMLElement>()
 /** A rail group opens the lane and brings its card into view. */
@@ -939,9 +946,9 @@ function nodeTone(id: StepId): NodeTone {
   return ready(byId[id]) ? 'ready' : 'blocked'
 }
 const NODE: Record<NodeTone, string> = {
-  done: 'bg-brand text-on-brand',
-  turn: 'bg-accent text-white',
-  live: 'bg-accent-soft text-accent',
+  done: 'bg-ink/10 text-ink-muted',
+  turn: 'bg-accent text-white shadow-[var(--ui-glow-strong)]',
+  live: 'bg-accent-soft text-accent ring-1 ring-inset ring-accent/40',
   error: 'border border-accent text-accent',
   ready: 'border border-line-strong text-ink-muted',
   blocked: 'border border-dashed border-line text-ink-subtle/60',
@@ -955,10 +962,10 @@ const nodeTitle = (id: StepId) => `${DOCK_OF[id].label} · ${byId[id].label}${de
 
 const TONE = {
   turn: 'bg-accent text-white',
-  live: 'bg-bg/85 text-ink',
-  done: 'bg-brand text-on-brand',
+  live: 'bg-accent-soft text-accent',
+  done: 'bg-ink/10 text-ink-muted',
   error: 'bg-accent text-white',
-  idle: 'bg-bg/85 text-ink-subtle',
+  idle: 'bg-bg-deep text-ink-subtle',
 } as const
 </script>
 
@@ -1011,13 +1018,13 @@ const TONE = {
     </template>
 
     <section
-      class="overflow-hidden rounded-2xl border bg-panel transition-[border-color,box-shadow] duration-300"
+      class="rounded-2xl border bg-panel transition-[border-color,box-shadow] duration-300 hover:border-line-strong"
       :class="[compact ? '' : 'mt-5', turns ? 'border-accent/60' : active ? 'border-line-strong' : 'border-line']"
       :style="turns ? 'box-shadow: var(--ui-glow-soft)' : undefined"
       :aria-label="match.youtube_title || match.title"
     >
       <!-- The lane's head: always there, folded or not. -->
-      <header class="flex flex-wrap items-center gap-x-4 gap-y-3 px-3 py-3 sm:px-4">
+      <header class="flex flex-wrap items-center gap-x-4 gap-y-3 px-3 py-3 sm:px-4" :class="compact ? 'cursor-pointer' : ''" @click="onHead">
         <div v-if="compact" class="flex min-w-0 flex-1 basis-64 items-center gap-2.5">
           <button
             type="button"
@@ -1095,8 +1102,9 @@ const TONE = {
           <NuxtLink v-if="yourTurn" :to="OPEN[yourTurn.id]!.to" class="btn btn-sm btn-primary">
             <BellRing :size="14" aria-hidden="true" /> {{ OPEN[yourTurn.id]!.label }}
           </NuxtLink>
-          <button v-if="!active" type="button" class="btn btn-sm" :class="yourTurn ? 'btn-ghost' : 'btn-primary'" :disabled="allDone || !match.youtube_video_id" @click="start">
-            <component :is="allDone ? Check : Play" :size="14" aria-hidden="true" /> {{ allDone ? 'All done' : started ? 'Resume' : 'Start' }}
+          <span v-if="allDone" class="inline-flex items-center gap-1.5 px-2 font-display text-xs font-semibold uppercase tracking-[0.1em] text-ink-subtle"><Check :size="14" aria-hidden="true" /> Done</span>
+          <button v-else-if="!active" type="button" class="btn btn-sm btn-ghost" :disabled="!match.youtube_video_id" @click="start">
+            <component :is="Play" :size="14" aria-hidden="true" /> {{ started ? 'Resume' : 'Start' }}
           </button>
           <button v-else type="button" class="btn btn-sm btn-ghost" :disabled="pauseAsked" @click="pause">
             <Pause :size="14" aria-hidden="true" /> {{ pauseAsked ? 'Pausing…' : 'Pause' }}
@@ -1105,8 +1113,8 @@ const TONE = {
       </header>
 
       <!-- How far the chain is. -->
-      <div class="h-0.5 bg-bg-deep" aria-hidden="true">
-        <div class="h-full bg-gradient-to-r from-brand to-accent transition-[width] duration-700 ease-brand" :style="{ width: `${counted.length ? (doneCount / counted.length) * 100 : 0}%` }" />
+      <div class="mx-3 h-0.5 overflow-hidden rounded-full bg-bg-deep sm:mx-4" aria-hidden="true">
+        <div class="h-full rounded-full transition-[width] duration-700 ease-brand" :class="active ? 'bg-gradient-to-r from-brand to-accent shadow-[var(--ui-glow-strong)]' : 'bg-ink/30'" :style="{ width: `${counted.length ? (doneCount / counted.length) * 100 : 0}%` }" />
       </div>
 
       <!-- The four cards; folded on a session screen. -->
@@ -1183,7 +1191,7 @@ const TONE = {
                     :aria-label="`${d.label} in the chain`"
                     :title="included(d.kind) ? 'In the chain: click to leave it out' : 'Left out: click to make it in the chain'"
                     class="relative h-4 w-7 rounded-full transition-colors duration-200"
-                    :class="included(d.kind) ? 'bg-brand' : 'bg-line-strong'"
+                    :class="included(d.kind) ? 'bg-ink/60' : 'bg-line-strong'"
                     @click="toggleSkip(d.kind)"
                   >
                     <span class="absolute top-0.5 size-3 rounded-full bg-white shadow-sm transition-[left] duration-200 ease-brand" :class="included(d.kind) ? 'left-3.5' : 'left-0.5'" />
@@ -1199,7 +1207,7 @@ const TONE = {
                   class="relative pb-3 pl-9 last:pb-0 transition-opacity duration-200"
                   :class="step(id).status === 'todo' && !ready(byId[id]) ? 'opacity-50' : ''"
                 >
-                  <span v-if="j < d.steps.length - 1" class="absolute bottom-0 left-[11px] top-7 w-px" :class="step(id).status === 'done' ? 'bg-brand/70' : 'bg-line'" aria-hidden="true" />
+                  <span v-if="j < d.steps.length - 1" class="absolute bottom-0 left-[11px] top-7 w-px" :class="step(id).status === 'done' ? 'bg-ink/25' : 'bg-line'" aria-hidden="true" />
                   <span class="absolute left-0 top-0 grid size-6 place-items-center overflow-hidden rounded-lg" :class="NODE[nodeTone(id)]">
                     <span v-if="nodeTone(id) === 'turn'" class="absolute inset-0 rounded-lg bg-accent motion-safe:animate-ping" style="animation-duration: 1.8s" aria-hidden="true" />
                     <Check v-if="step(id).status === 'done'" :size="12" class="relative" aria-hidden="true" />
@@ -1330,7 +1338,8 @@ const TONE = {
                       <button
                         v-if="!notes[byId[id].upload!]?.videoId"
                         type="button"
-                        class="btn btn-sm btn-primary min-w-0 flex-1"
+                        class="btn btn-sm min-w-0 flex-1"
+                        :class="step(id).status === 'waiting' ? 'btn-primary' : 'btn-ghost'"
                         :disabled="byId[id].upload === 'highlights' && !linkedOf('match')"
                         :title="byId[id].upload === 'highlights' && !linkedOf('match') ? 'The full video goes up first' : 'Upload this video to your YouTube channel'"
                         @click="openForm(byId[id].upload!)"
@@ -1397,7 +1406,7 @@ const TONE = {
     <div v-if="mounted" class="hidden" aria-hidden="true">
       <Suspense>
         <PublishTool v-if="mounted === 'youtube'" ref="tool" :match-id="matchId" />
-        <ReelEditor v-else ref="tool" orientation="landscape" :match-id="matchId" />
+        <LazyReelEditor v-else ref="tool" orientation="landscape" :match-id="matchId" />
       </Suspense>
     </div>
   </div>

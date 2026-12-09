@@ -42,15 +42,15 @@ const CREATE = [
   { id: 'shorts', label: 'Shorts', icon: Smartphone, path: '/shorts' },
 ] as const
 
-const TAB = 'flex min-h-8 items-center gap-1.5 rounded-lg px-3 font-display text-[0.6875rem] font-semibold uppercase tracking-[0.08em] transition-colors duration-200'
-const on = 'bg-brand text-on-brand'
-const off = 'text-ink-muted hover:text-ink'
+const TAB = 'flex min-h-8 items-center gap-1.5 rounded-lg px-3 font-display text-[0.6875rem] font-semibold uppercase tracking-[0.08em] transition-[color,background-color,box-shadow] duration-200 ease-brand'
+const on = 'bg-brand text-on-brand shadow-[0_4px_14px_-6px_var(--ui-accent)]'
+const off = 'text-ink-muted hover:bg-ink/5 hover:text-ink'
 </script>
 
 <template>
   <nav
     aria-label="Match"
-    class="z-30 -mx-2 mb-4 flex flex-wrap items-center gap-3 border-b border-line bg-bg/85 px-2 py-2 backdrop-blur-xl lg:sticky lg:top-14"
+    class="z-30 -mx-2 mb-4 flex flex-wrap items-center gap-3 border-b border-line bg-bg/85 px-2 py-2 backdrop-blur-xl lg:sticky lg:top-16"
   >
     <NuxtLink
       to="/admin"

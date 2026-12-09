@@ -80,6 +80,11 @@ export default defineNuxtConfig({
   vite: {
     plugins: [tailwindcss()],
   },
+  // Links load their page's code as soon as they show, and again on hover or
+  // focus: the next tool is usually ready before the click.
+  experimental: {
+    defaults: { nuxtLink: { prefetchOn: { visibility: true, interaction: true } } },
+  },
   // The clip editor now lives on each match (/admin/matches/:id/clip); old links land on the list.
   routeRules: {
     '/reel': { redirect: '/admin' },

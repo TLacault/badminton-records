@@ -395,18 +395,41 @@
   border-radius: 0.625rem;
 }
 
+/*
+  The one thing to press. At rest it carries depth and a low ember, not a
+  halo: several on a screen would otherwise all shout. The glow comes up
+  under the pointer, and the light sweeps once across the face.
+*/
 @utility btn-primary {
+  position: relative;
+  overflow: hidden;
   background-color: var(--ui-brand);
+  background-image: linear-gradient(180deg, rgb(255 255 255 / 0.1), transparent 55%);
   color: var(--ui-on-brand);
   border: 1px solid color-mix(in oklab, var(--ui-accent) 55%, transparent);
-  box-shadow: var(--ui-glow-strong);
+  box-shadow:
+    0 1px 0 rgb(255 255 255 / 0.12) inset,
+    0 6px 18px -10px color-mix(in oklab, var(--ui-accent) 80%, transparent);
 
+  &::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    background: linear-gradient(100deg, transparent 30%, rgb(255 255 255 / 0.22) 50%, transparent 70%);
+    transform: translateX(-120%);
+    pointer-events: none;
+  }
   &:hover:not(:disabled) {
     background-color: var(--ui-brand-hover);
     transform: translateY(-1px);
     box-shadow:
+      0 1px 0 rgb(255 255 255 / 0.14) inset,
       0 0 0 1px color-mix(in oklab, var(--ui-accent) 70%, transparent),
-      0 0 34px -4px color-mix(in oklab, var(--ui-accent) 75%, transparent);
+      0 10px 30px -8px color-mix(in oklab, var(--ui-accent) 70%, transparent);
+  }
+  &:hover:not(:disabled)::after {
+    transform: translateX(120%);
+    transition: transform 700ms var(--ease-brand);
   }
   &:active:not(:disabled) {
     transform: translateY(0) scale(0.985);
@@ -425,9 +448,10 @@
   backdrop-filter: blur(12px);
 
   &:hover:not(:disabled) {
-    border-color: color-mix(in oklab, var(--ui-accent) 50%, transparent);
-    color: var(--ui-accent);
+    border-color: color-mix(in oklab, var(--ui-accent) 40%, var(--ui-line-strong));
+    background-color: var(--ui-panel-strong);
     transform: translateY(-1px);
+    box-shadow: 0 8px 22px -14px color-mix(in oklab, var(--ui-accent) 75%, transparent);
   }
   &:active:not(:disabled) {
     transform: translateY(0) scale(0.985);
@@ -620,4 +644,9 @@
   margin: 6px 0 0;
   position-area: bottom span-left;
   position-try-fallbacks: flip-block;
+}
+
+/* Motion stays out of the way of anyone who asked for less. */
+@media (prefers-reduced-motion: reduce) {
+  .btn-primary::after { display: none; }
 }

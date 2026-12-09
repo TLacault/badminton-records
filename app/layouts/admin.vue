@@ -44,6 +44,8 @@ async function signOut() {
 
 <template>
   <div class="flex min-h-dvh flex-col">
+    <!-- A page that waits on its data answers the click at once. -->
+    <NuxtLoadingIndicator color="linear-gradient(90deg, var(--ui-brand), var(--ui-accent))" :height="2" :throttle="80" />
     <UiAmbientBackdrop />
 
     <header class="sticky top-0 z-50 border-b border-line bg-bg/75 backdrop-blur-xl backdrop-saturate-150">
@@ -107,7 +109,7 @@ async function signOut() {
       </nav>
     </header>
 
-    <main class="mx-auto w-full flex-1 px-4 py-8 sm:px-6" :class="wide ? 'max-w-none' : 'max-w-6xl'">
+    <main class="mx-auto w-full flex-1 px-4 pb-8 sm:px-6" :class="[wide ? 'max-w-none' : 'max-w-6xl', matchTool ? 'pt-0' : 'pt-8']">
       <AdminMatchNav v-if="matchTool" :match-id="String(route.params.id)" :current="matchTool" />
       <slot />
     </main>
