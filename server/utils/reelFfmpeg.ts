@@ -189,9 +189,9 @@ export function buildRenderPlan(inputs: RenderInputs): RenderPlan {
   const transition = { transition: project.transition, transitionSeconds: Math.max(0.05, project.transitionSeconds) }
   // Each join's overlap, in piece order (intro, clips, outro): the transition, capped at half of either piece.
   const overlaps = joins([
-    ...(intro && project.intro ? [intro.duration] : []),
-    ...clips.map(outSeconds),
-    ...(outro && project.outro ? [outro.duration] : []),
+    ...(intro && project.intro ? [{ seconds: intro.duration }] : []),
+    ...clips.map(clip => ({ seconds: outSeconds(clip), clip })),
+    ...(outro && project.outro ? [{ seconds: outro.duration }] : []),
   ], transition)
 
   let args: string[] = []

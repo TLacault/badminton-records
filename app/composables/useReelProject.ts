@@ -1,5 +1,5 @@
 import type { ReelClip, ReelProject } from '~~/shared/reel'
-import { emptyProject, parseProject, projectFileName } from '~~/shared/reel'
+import { newProject, parseProject, projectFileName } from '~~/shared/reel'
 
 /** The custom extension. Plain JSON inside, so it diffs and it opens. Older saves are `.reel`. */
 export const REEL_EXTENSION = 'clip'
@@ -26,7 +26,7 @@ export function useReelProject(matchId: string, orientation: ReelProject['orient
   /** Before the split, one project per match: kept for whichever format it was in. */
   const LEGACY_KEY = `ust-reel-project-v1:${matchId}`
   const key = `${matchId}-${orientation}`
-  const project = useState<ReelProject>(`reel-project-${key}`, () => ({ ...emptyProject(), matchId, orientation }))
+  const project = useState<ReelProject>(`reel-project-${key}`, () => ({ ...newProject(orientation), matchId, orientation }))
   const history = useState<string[]>(`reel-history-${key}`, () => [])
   const future = useState<string[]>(`reel-future-${key}`, () => [])
   const restored = useState(`reel-restored-${key}`, () => false)
@@ -100,7 +100,7 @@ export function useReelProject(matchId: string, orientation: ReelProject['orient
     // The format stays: a Short switched to landscape is reset as a landscape Short.
     const { videoId, matchTitle, name, orientation: current } = project.value
     edit((draft) => {
-      Object.assign(draft, { ...emptyProject(), matchId, orientation: current ?? orientation, videoId, matchTitle, name })
+      Object.assign(draft, { ...newProject(orientation), matchId, orientation: current ?? orientation, videoId, matchTitle, name })
     })
   }
 

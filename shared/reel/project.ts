@@ -1,5 +1,5 @@
 import type { BreakInput, RallyState } from '../badminton/types'
-import type { GradeId, ReelClip, ReelProject, ReelSong, RenderSegment, TransitionId } from './types'
+import type { GradeId, Orientation, ReelClip, ReelProject, ReelSong, RenderSegment, TransitionId } from './types'
 import { highlightSpans, withoutBreaks } from '../badminton/playback'
 import { NO_ADJUST } from './adjust'
 import { DEFAULT_DETAILS } from './types'
@@ -69,6 +69,15 @@ export function emptyProject(): ReelProject {
     adjust: { ...NO_ADJUST },
     songs: [],
   }
+}
+
+/** A new project for a tool: a Short opens and closes on black, prints the score and cuts hard between shots. */
+export function newProject(tool: Orientation): ReelProject {
+  const project = emptyProject()
+  if (tool === 'portrait') {
+    Object.assign(project, { transition: 'cut', fadeEdges: true, scoreboard: { portrait: true, landscape: true } })
+  }
+  return project
 }
 
 export function makeClip(from: number, to: number, extra: Partial<ReelClip> = {}): ReelClip {
@@ -201,7 +210,7 @@ export function activeClips(project: ReelProject): ReelClip[] {
 export function layout(project: ReelProject): RenderSegment[] {
   const clips = activeClips(project)
   const seconds = clips.map(outSeconds)
-  const overlaps = joins(seconds, project)
+  const overlaps = joins(clips.map((clip, i) => ({ seconds: seconds[i]!, clip })), project)
   let cursor = 0
   return clips.map((clip, i) => {
     const placed = { clip, outSeconds: seconds[i]!, startsAt: cursor }
@@ -214,11 +223,25 @@ export function layout(project: ReelProject): RenderSegment[] {
  * How much each join overlaps its two pieces, in seconds, one per join:
  * the transition, but never more than half of either piece, so a shot shorter
  * than the transition is still on screen and is not swallowed by its fades.
+ * Two shots that run on in the match (a split) join with a plain cut: the
+ * footage plays straight through where it was cut.
  * The renderer, the preview and the timeline all lay pieces out with this.
  */
-export function joins(seconds: readonly number[], project: Pick<ReelProject, 'transition' | 'transitionSeconds'>): number[] {
+export function joins(
+  pieces: readonly { seconds: number, clip?: ReelClip | null }[],
+  project: Pick<ReelProject, 'transition' | 'transitionSeconds'>,
+): number[] {
   const overlap = project.transition === 'cut' ? 0 : project.transitionSeconds
-  return seconds.slice(1).map((s, i) => Math.min(overlap, seconds[i]! / 2, s / 2))
+  return pieces.slice(1).map((b, i) => {
+    const a = pieces[i]!
+    if (runsOn(a.clip, b.clip)) return 0
+    return Math.min(overlap, a.seconds / 2, b.seconds / 2)
+  })
+}
+
+/** `b` picks up the match where `a` stops, at the same speed: a split. */
+function runsOn(a?: ReelClip | null, b?: ReelClip | null): boolean {
+  return Boolean(a && b && Math.abs(a.to - b.from) < 0.002 && a.speed === b.speed)
 }
 
 /** The body of the reel — the clips, without intro or outro. */
@@ -291,7 +314,7 @@ export function timeline(
     pieces.push({ id: 'outro', kind: 'outro', clip: null, from: 0, to: bookends.outro, speed: 1, outSeconds: bookends.outro })
   }
 
-  const overlaps = joins(pieces.map(p => p.outSeconds), project)
+  const overlaps = joins(pieces.map(p => ({ seconds: p.outSeconds, clip: p.clip })), project)
   let cursor = 0
   return pieces.map((piece, i) => {
     const placed = { ...piece, startsAt: cursor }

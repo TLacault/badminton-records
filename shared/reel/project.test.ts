@@ -11,6 +11,7 @@ import {
   joins,
   layout,
   makeClip,
+  newProject,
   parseProject,
   pieceAt,
   migrateSongs,
@@ -289,11 +290,30 @@ describe('clipFromRally', () => {
 describe('joins', () => {
   it('never lets a transition swallow a shot shorter than it', () => {
     const p = { ...emptyProject(), transition: 'crossfade' as const, transitionSeconds: 0.4, intro: true, outro: false, clips: [makeClip(575.263, 575.664), makeClip(575.361, 577.873)] }
-    expect(joins([3.5, 0.401, 2.512], p)).toEqual([0.2005, 0.2005])
+    expect(joins([{ seconds: 3.5 }, { seconds: 0.401 }, { seconds: 2.512 }], p)).toEqual([0.2005, 0.2005])
     const [intro, short, next] = timeline(p, { intro: 3.5 })
     // The short shot keeps half of itself on screen between its two joins.
     expect(next!.startsAt - short!.startsAt).toBeCloseTo(0.2005, 4)
     expect(short!.startsAt - intro!.startsAt).toBeCloseTo(3.2995, 4)
     expect(totalDuration(p, { intro: 3.5 })).toBeCloseTo(3.5 + 0.401 + 2.512 - 0.401, 3)
+  })
+})
+
+describe('a split', () => {
+  it('plays straight through: no transition where the footage runs on', () => {
+    const [a, b] = splitClip(makeClip(10, 20), 14)!
+    const p = { ...emptyProject(), transition: 'crossfade' as const, transitionSeconds: 0.4, clips: [a!, b!, makeClip(30, 35)] }
+    const [, second, third] = timeline(p)
+    // The second half starts exactly where the cut was, then the next shot fades in as usual.
+    expect(second!.startsAt).toBe(4)
+    expect(third!.startsAt).toBeCloseTo(9.6, 6)
+  })
+})
+
+describe('newProject', () => {
+  it('a Short opens on black, prints the score and cuts; highlights keep the crossfade', () => {
+    const short = newProject('portrait')
+    expect([short.transition, short.fadeEdges, short.scoreboard.portrait]).toEqual(['cut', true, true])
+    expect(newProject('landscape').transition).toBe('crossfade')
   })
 })
