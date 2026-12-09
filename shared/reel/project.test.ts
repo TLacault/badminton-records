@@ -4,6 +4,7 @@ import { bookendSeconds } from './types'
 import {
   bodyDuration,
   captionFor,
+  clipFromRally,
   clipsFromHighlights,
   emptyProject,
   fitMusicStart,
@@ -272,5 +273,14 @@ describe('songs', () => {
     expect(migrateSongs({ music })).toMatchObject([{ audioId: 'abcdefghijk', at: 0, startAt: 42, length: null }])
     expect(migrateSongs({ music: { ...music, kind: 'file' } })).toEqual([])
     expect(migrateSongs({ music, songs: [] })).toEqual([])
+  })
+})
+
+describe('clipFromRally', () => {
+  it('starts after a break tagged before the point, not at the previous point', () => {
+    const brk: BreakInput = { idx: 0, startsAtSeconds: 55, endsAtSeconds: 80 }
+    const clip = clipFromRally(rally(1, 55, 105, true), [brk], { lead: 0, tail: 0 })
+    expect([clip.from, clip.to]).toEqual([80, 105])
+    expect(clipFromRally(rally(1, 55, 105, true), [], { lead: 0, tail: 0 }).from).toBe(55)
   })
 })

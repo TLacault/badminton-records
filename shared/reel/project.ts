@@ -1,6 +1,6 @@
 import type { BreakInput, RallyState } from '../badminton/types'
 import type { GradeId, ReelClip, ReelProject, ReelSong, RenderSegment, TransitionId } from './types'
-import { highlightSpans } from '../badminton/playback'
+import { highlightSpans, withoutBreaks } from '../badminton/playback'
 import { NO_ADJUST } from './adjust'
 import { DEFAULT_DETAILS } from './types'
 
@@ -133,14 +133,19 @@ export function clipsFromHighlights(
 /** A single rally as a clip, for building a reel by hand off the point list. */
 export function clipFromRally(
   rally: RallyState,
+  breaks: readonly BreakInput[] = [],
   options: { lead?: number, tail?: number, duration?: number } = {},
 ): ReelClip {
   const lead = options.lead ?? DEFAULT_LEAD_SECONDS
   const tail = options.tail ?? DEFAULT_TAIL_SECONDS
   const ceiling = options.duration && options.duration > 0 ? options.duration : Infinity
+  // A rally runs from the previous point's end: a break tagged in between is
+  // not the point, so the clip starts where play resumed after it.
+  const span = withoutBreaks({ from: rally.startsAtSeconds, to: rally.endsAtSeconds }, breaks).at(-1)
+    ?? { from: rally.startsAtSeconds, to: rally.endsAtSeconds }
   return makeClip(
-    Math.max(0, rally.startsAtSeconds - lead),
-    Math.min(ceiling, rally.endsAtSeconds + tail),
+    Math.max(0, span.from - lead),
+    Math.min(ceiling, span.to + tail),
     {
       rallyIdx: rally.idx,
       score: `${rally.scoreAfter[0]}–${rally.scoreAfter[1]}`,

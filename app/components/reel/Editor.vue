@@ -324,7 +324,7 @@ const playhead = computed(() => (preview.value ? resumeAt.value : stage.value?.p
 function previewRally(idx: number) {
   const rally = derived.value?.rallyStates.find(s => s.idx === idx)
   if (!rally) return
-  const clip = clipFromRally(rally, { duration: sourceDuration.value })
+  const clip = clipFromRally(rally, breaks.value, { duration: sourceDuration.value })
   if (!preview.value) resumeAt.value = stage.value?.position ?? 0
   stage.value?.pause()
   preview.value = { idx, piece: { id: 'preview', kind: 'clip', clip, from: clip.from, to: clip.to, speed: 1, startsAt: 0, outSeconds: clip.to - clip.from } }
@@ -371,7 +371,7 @@ function goTo(id: string) {
 
 function addRally(idx: number) {
   const rally = derived.value?.rallyStates.find(s => s.idx === idx)
-  if (rally) insert([clipFromRally(rally, { duration: sourceDuration.value })])
+  if (rally) insert([clipFromRally(rally, breaks.value, { duration: sourceDuration.value })])
 }
 
 function seekFilm(seconds: number) {
