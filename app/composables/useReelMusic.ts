@@ -1,6 +1,6 @@
 import type { Beat, ReelJob, ReelProject, ReelSong, ReelTrack } from '~~/shared/reel'
 import { useReelJob } from './useReelJob'
-import { clipId, fitMusicStart, parseVideoIdLoose, songSpan } from '~~/shared/reel'
+import { clipId, fitMusicStart, parseVideoIdLoose, songSpan, SONG_VOLUME } from '~~/shared/reel'
 
 /** `beat`: the song's tempo and first beat (music only; null = no steady pulse). */
 export interface Peaks { interval: number, peaks: number[], beat?: Beat | null }
@@ -41,7 +41,7 @@ export function useReelMusic(
       at: Math.round(at * 1000) / 1000,
       startAt: Math.round(fitMusicStart(track.peaks, track.interval, need, track.duration) * 100) / 100,
       length: null,
-      volume: 0.85,
+      volume: SONG_VOLUME[project.value.orientation],
       fadeIn: 1.2,
       fadeOut: 2,
       loop: true,

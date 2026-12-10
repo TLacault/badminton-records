@@ -9,7 +9,7 @@ import { TAGGING_STATES } from '~/utils/taggingStatus'
  * One match of the library: the raw recording and the three videos cut from
  * it, as one card. The picture is the full match on YouTube once it is up,
  * else the thumbnail it will go up with (drawn from the setup), else the raw.
- * The four tiles say where each video stands and open the tool that moves it.
+ * The four tiles say where each video stands and each opens its tool.
  * The next thing to do is the one tile in crimson.
  */
 export interface CardRow {
@@ -85,7 +85,7 @@ const tiles = computed<Tile[]>(() => {
       icon: TOOL[kind].icon,
       state: v ? (v.visibility === 'public' ? 'Public' : 'Hidden') : !raw ? '—' : tagged ? 'To make' : 'After tagging',
       tone: v ? 'done' : next ? 'next' : raw ? 'todo' : 'none',
-      to: v ? `/admin/matches/${v.id}` : base && `${base}/${TOOL[kind].path}`,
+      to: base ? `${base}/${TOOL[kind].path}` : v && `/admin/matches/${v.id}`,
       row: v,
     })
   }
@@ -188,11 +188,12 @@ const publicLink = computed(() => `/matches/${(props.videos.match ?? lead.value)
       </ul>
     </div>
 
-    <div class="relative flex items-start justify-end gap-1.5" @mouseenter="openMenu" @mouseleave="closeMenuSoon">
-      <button type="button" class="btn btn-sm btn-ghost" aria-haspopup="menu" :style="`anchor-name: --${menuId}`" :aria-label="`Manage ${title}`" @click="openMenu">
+    <!-- Hover opens the menu from the button only; the open menu holds itself open. -->
+    <div class="relative flex items-start justify-end gap-1.5">
+      <button type="button" class="btn btn-sm btn-ghost" aria-haspopup="menu" :style="`anchor-name: --${menuId}`" :aria-label="`Manage ${title}`" @click="openMenu" @mouseenter="openMenu" @mouseleave="closeMenuSoon">
         <Settings2 :size="15" aria-hidden="true" /> Manage
       </button>
-      <div :id="menuId" popover class="row-menu w-72 rounded-xl p-2 text-ink glass-menu" :style="`position-anchor: --${menuId}`">
+      <div :id="menuId" popover class="row-menu w-72 rounded-xl p-2 text-ink glass-menu" :style="`position-anchor: --${menuId}`" @mouseenter="openMenu" @mouseleave="closeMenuSoon">
         <NuxtLink :to="`/admin/matches/${lead.id}/setup`" :class="MENU_ITEM">
           <SlidersHorizontal :size="15" aria-hidden="true" /> Setup
         </NuxtLink>

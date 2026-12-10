@@ -71,11 +71,16 @@ export function emptyProject(): ReelProject {
   }
 }
 
-/** A new project for a tool: a Short opens and closes on black, prints the score and cuts hard between shots. */
+/** A new song's level: a Short keeps its music under the play, a highlights film lets it carry. */
+export const SONG_VOLUME: Record<Orientation, number> = { portrait: 0.2, landscape: 0.85 }
+
+/** A new project for a tool: a Short opens and closes on black, prints the score, cuts hard between shots and keeps the sound low. */
 export function newProject(tool: Orientation): ReelProject {
   const project = emptyProject()
   if (tool === 'portrait') {
     Object.assign(project, { transition: 'cut', fadeEdges: true, scoreboard: { portrait: true, landscape: true } })
+    project.output.matchAudio = 0.15
+    project.music.volume = SONG_VOLUME.portrait
   }
   return project
 }

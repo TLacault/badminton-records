@@ -10,7 +10,7 @@ import { boardAt, boardChanges, boardKey, cardText, clipDescription, clipEditMap
 import {
   clipFromRally,
   clipId,
-  emptyProject,
+  newProject,
   makeClip,
   clipsFromHighlights,
   pieceAt,
@@ -206,7 +206,7 @@ function leaveImport() {
   edit((draft) => {
     draft.imported = null
     draft.clips = []
-    draft.output = { ...draft.output, matchAudio: emptyProject().output.matchAudio }
+    draft.output = { ...draft.output, matchAudio: newProject(draft.orientation).output.matchAudio }
   })
   selectedId.value = null
 }

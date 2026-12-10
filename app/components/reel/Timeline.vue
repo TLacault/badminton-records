@@ -21,7 +21,8 @@ import { beatMarks, captionFor, nearestMark, slipClip, songGain, songSpan, songT
  * Under the shots, the footage's own sound; under that, a lane per song. A
  * selected song: drag it = move it in the film (snaps its start to the
  * playhead), Slide on = move the song under it instead, white edges = trim,
- * the dots on its top corners = fades, its white line = volume.
+ * the dots on its top corners = fades, its white line shows the volume (set in the Music tab,
+ * never dragged here: it sat where the song is grabbed).
  *
  * While a gesture runs the strip holds still (`held`) and the stage is sent
  * wherever the frame being decided is, then put back where it was.
@@ -176,7 +177,6 @@ type Drag =
   | { kind: 'song-press', id: string, x0: number, t0: number, selected: boolean }
   | { kind: 'song-move' | 'song-slip', id: string, x0: number, song: ReelSong, recorded: boolean }
   | { kind: 'song-trim' | 'song-fade', id: string, edge: 'from' | 'to', x0: number, song: ReelSong, span: { from: number, to: number }, edgeX: number, recorded: boolean }
-  | { kind: 'song-volume', id: string, x0: number, y0: number, song: ReelSong, recorded: boolean }
 
 let drag: Drag | null = null
 /** The shot being reordered: where the pointer is, and which shot it would land before. */
@@ -331,14 +331,12 @@ function onSongDown(event: PointerEvent, song: ReelSong) {
   listen()
 }
 
-function onSongHandle(event: PointerEvent, song: ReelSong, i: number, kind: 'song-trim' | 'song-fade' | 'song-volume', edge: 'from' | 'to' = 'from') {
+function onSongHandle(event: PointerEvent, song: ReelSong, i: number, kind: 'song-trim' | 'song-fade', edge: 'from' | 'to' = 'from') {
   if (event.button !== 0 || drag) return
   event.stopPropagation()
   hold()
   const span = spans.value[i]!
-  drag = kind === 'song-volume'
-    ? { kind, id: song.id, x0: event.clientX, y0: event.clientY, song: { ...song }, recorded: false }
-    : { kind, id: song.id, edge, x0: event.clientX, song: { ...song }, span: { ...span }, edgeX: edge === 'from' ? span.from : span.to, recorded: false }
+  drag = { kind, id: song.id, edge, x0: event.clientX, song: { ...song }, span: { ...span }, edgeX: edge === 'from' ? span.from : span.to, recorded: false }
   listen()
 }
 
@@ -377,10 +375,6 @@ function onSongMove(d: Drag, event: PointerEvent, dx: number) {
     const length = d.span.to - d.span.from
     if (d.edge === 'from') commitSong(d, { fadeIn: r3(Math.min(length - d.song.fadeOut, Math.max(0, d.song.fadeIn + seconds))) })
     else commitSong(d, { fadeOut: r3(Math.min(length - d.song.fadeIn, Math.max(0, d.song.fadeOut - seconds))) })
-  }
-  else if (d.kind === 'song-volume') {
-    const volume = d.song.volume - ((event.clientY - d.y0) / (SONG_H - 6)) * 1.5
-    commitSong(d, { volume: Math.round(Math.min(1.5, Math.max(0, volume)) * 100) / 100 })
   }
 }
 
@@ -656,9 +650,6 @@ function draw() {
 
 watchEffect(draw, { flush: 'post' })
 
-/** Where a song's volume line sits in its lane (px from the lane top). */
-const volumeY = (song: ReelSong) => SONG_H - 3 - (song.volume / 1.5) * (SONG_H - 6)
-
 defineExpose({ zoomBy })
 </script>
 
@@ -701,7 +692,6 @@ defineExpose({ zoomBy })
           <div class="absolute inset-y-0 right-0 w-2 cursor-ew-resize rounded-r-md bg-white" title="Trim the end" @pointerdown="onSongHandle($event, song, i, 'song-trim', 'to')" />
           <div class="absolute top-0.5 size-3 -translate-x-1/2 cursor-ew-resize rounded-full border-2 border-white bg-them" :style="{ left: `${8 + song.fadeIn * pps}px` }" title="Fade in" @pointerdown="onSongHandle($event, song, i, 'song-fade', 'from')" />
           <div class="absolute top-0.5 size-3 translate-x-1/2 cursor-ew-resize rounded-full border-2 border-white bg-them" :style="{ right: `${8 + song.fadeOut * pps}px` }" title="Fade out" @pointerdown="onSongHandle($event, song, i, 'song-fade', 'to')" />
-          <div class="absolute h-2.5 -translate-y-1/2 cursor-ns-resize" :style="{ top: `${volumeY(song)}px`, left: `${12 + song.fadeIn * pps}px`, right: `${12 + song.fadeOut * pps}px` }" title="Volume: drag up or down" @pointerdown="onSongHandle($event, song, i, 'song-volume')" />
         </template>
       </div>
     </div>
