@@ -8,7 +8,8 @@ import { mkdir, readdir, readFile, rename, rm, unlink, writeFile } from 'node:fs
 import { join } from 'node:path'
 import { promisify } from 'node:util'
 import { FAMILIES, INTRO_SECONDS, OUTRO_SECONDS } from '~~/shared/publish'
-import { bodyArgs, bodyWindows, introArgs, joinArgs, outputFrame, outroArgs, piecesList, segmentsIn, stillsIn, stillsList } from './publishFfmpeg'
+import type { BoardFrames } from './publishFfmpeg'
+import { bodyArgs, bodyWindows, boardStills, introArgs, joinArgs, outputFrame, outroArgs, piecesList, SB_FPS, segmentsIn, stillsIn, stillsList } from './publishFfmpeg'
 import { CACHE_DIR, exists, run } from './reel'
 import { lookFilter } from './look'
 import { HDR_TO_SDR, isHdr } from './reelFfmpeg'
@@ -67,14 +68,19 @@ async function hyperframes(
   format: 'mp4' | 'mov' | 'png-sequence',
   report: Report,
   extra: string[] = [],
+  /** Overrides the composition's length (the scoreboard: one slot per score change). */
+  seconds?: number,
 ): Promise<string> {
   // The family kit (background, logo) follows the colour, which every caller already sends.
   if (variables.colour && !variables.family) {
     variables = { ...variables, family: Object.values(FAMILIES).find(f => f.colour === variables.colour)?.id ?? 'tournois' }
   }
   // The template's own text is in the key: editing brand/video/*.html redraws instead of serving the old cut.
-  const template = await readFile(join(VIDEO_DIR, `${composition}.html`), 'utf8')
-  const key = createHash('sha1').update(JSON.stringify([composition, template, variables, format, extra, 2])).digest('hex').slice(0, 16)
+  let template = await readFile(join(VIDEO_DIR, `${composition}.html`), 'utf8')
+  if (seconds) template = template.replace(/(data-composition-id="[^"]+" data-start="0" data-duration=")[\d.]+/, `$1${seconds}`)
+  // …and the 3D logo every template draws: editing it redraws them too.
+  const logo = await readFile(join(VIDEO_DIR, 'assets', '3d', 'logo.js'), 'utf8')
+  const key = createHash('sha1').update(JSON.stringify([composition, template, logo, variables, format, extra, 2])).digest('hex').slice(0, 16)
   const ext = format === 'png-sequence' ? '' : `.${format}`
   const out = join(HF_CACHE, `${composition}-${key}${ext}`)
   if (await exists(out)) return out
@@ -85,16 +91,19 @@ async function hyperframes(
   const partial = `${out}.part${ext}`
   await rm(partial, { recursive: true, force: true })
   report(null, `Drawing the ${composition}`)
+  // A resized composition renders from a copy beside the original (its assets/ resolve the same).
+  const file = seconds ? `.render-${composition}-${key}.html` : `${composition}.html`
+  if (seconds) await writeFile(join(VIDEO_DIR, file), template)
   await run(HF_BIN, [
     'render', VIDEO_DIR,
-    '-c', `${composition}.html`,
+    '-c', file,
     '--format', format,
     '--variables-file', varsFile,
     '-q', 'delivery',
     '--quiet',
     ...extra,
     '-o', partial,
-  ], () => {})
+  ], () => {}).finally(() => (seconds ? rm(join(VIDEO_DIR, file), { force: true }) : undefined))
   await rename(partial, out)
   return out
 }
@@ -159,15 +168,30 @@ export async function reelBrand(brand: ReelBrand, orientation: Orientation, deta
   return { frame: name(frame)!, intro: name(intro)!, outro: name(outro)!, paths: { frame, frameIn, intro, outro } }
 }
 
+/** brand/video/scoreboard.html: one SLOT per score change, drawn at SB_FPS; a change settles within the slot. */
+const SB_SLOT = 0.6
+
 /**
- * The full video's scoreboard, one transparent 1920×1080 PNG per board (cached
- * on the boards), for the clip render. Returns the picture of each board, in order.
+ * The scoreboard as transparent 1920×1080 PNGs (cached on its text), one entry per
+ * score change: the frames of the change (none when `before` is null) and the settled board to hold.
  */
-export async function scoreboardStills(vars: { colour: string, s1: string, s2: string }, boards: BoardState[], report: Report = () => {}): Promise<string[]> {
-  const seq = await hyperframes('scoreboard', { ...vars, corner: 'tl', states: JSON.stringify(boards.slice(0, 320)) }, 'png-sequence', report, ['--fps', '1'])
-  const frames = (await readdir(seq)).filter(f => f.endsWith('.png')).sort()
-  return boards.slice(0, 320).map((_, i) => join(seq, frames[Math.min(i, frames.length - 1)]!))
+export async function scoreboardFrames(
+  vars: { colour: string, s1: string, s2: string, r1: string, r2: string, corner?: string },
+  seq: [BoardState, BoardState | null][],
+  report: Report = () => {},
+): Promise<BoardFrames[]> {
+  const list = seq.slice(0, 400)
+  if (!list.length) return []
+  const dir = await hyperframes('scoreboard', { corner: 'tl', ...vars, seq: JSON.stringify(list) }, 'png-sequence', report, ['--fps', String(SB_FPS)], Math.round(list.length * SB_SLOT * 10) / 10)
+  const frames = (await readdir(dir)).filter(f => f.endsWith('.png')).sort()
+  const per = Math.round(SB_SLOT * SB_FPS)
+  const at = (k: number) => join(dir, frames[Math.min(k, frames.length - 1)]!)
+  return list.map(([, before], i) => ({
+    change: before ? Array.from({ length: per - 1 }, (_, k) => at(i * per + k)) : [],
+    hold: at(i * per + per - 1),
+  }))
 }
+
 
 const optional = async (path: string) => (await exists(path) ? path : null)
 
@@ -178,25 +202,28 @@ export async function renderPublish(req: RenderRequest, source: SourceFacts, rep
   await mkdir(work, { recursive: true })
   const enc = { draft: req.draft }
   const frame = outputFrame(source, req.crop, req.draft ? Math.min(req.outputHeight ?? 720, 720) : req.outputHeight)
-  const whoosh = join(AUDIO_DIR, 'whoosh.wav')
+  // The stings' sound, each laid at its sting (brand/audio/design/cues.py, the Fire kit).
+  const whoosh = join(AUDIO_DIR, 'cues', 'yt-set-card.wav')
   // HDR first: the correction is judged on the SDR picture.
   const adjust = [source.hdr && HDR_TO_SDR, await lookFilter(req.adjust)].filter(Boolean).join(',')
   const pieces: string[] = []
   const { plan } = req
 
-  // --- scoreboard stills, one per distinct board, from body time
+  // --- scoreboard: each score change animates in, then holds, from body time
   let stills: { path: string, from: number }[] = []
-  if (plan.scores.length && plan.boards.length) {
-    const boards = plan.boards.slice(0, 320)
-    const seq = await hyperframes('scoreboard', {
-      colour: req.colour,
-      s1: req.sides[0],
-      s2: req.sides[1],
-      corner: req.corner,
-      states: JSON.stringify(boards),
-    }, 'png-sequence', report, ['--fps', '1'])
-    const frames = (await readdir(seq)).filter(f => f.endsWith('.png')).sort()
-    stills = plan.scores.map(s => ({ path: join(seq, frames[Math.min(s.board, frames.length - 1)]!), from: s.from }))
+  const scores = plan.scores.filter(s => plan.boards[s.board]).slice(0, 400)
+  if (scores.length) {
+    const board = (i: number) => plan.boards[scores[i]!.board]!
+    // A change follows the board just before it; after a cut it simply appears.
+    const frames = await scoreboardFrames(
+      { colour: req.colour, s1: req.sides[0], s2: req.sides[1], r1: req.ranks?.[0] ?? '', r2: req.ranks?.[1] ?? '', corner: req.corner },
+      scores.map((s, i) => [board(i), i && Math.abs(scores[i - 1]!.to - s.from) < 1e-3 ? board(i - 1) : null]),
+      report,
+    )
+    stills = scores.flatMap((s, i) => {
+      let at = s.from
+      return boardStills(frames[i]!, (scores[i + 1]?.from ?? s.to) - s.from).map(x => ({ path: x.path, from: (at += x.seconds) - x.seconds }))
+    })
   }
 
   // --- stings
@@ -217,7 +244,7 @@ export async function renderPublish(req: RenderRequest, source: SourceFacts, rep
     const video = await hyperframes('intro', { ...req.intro, colour: req.colour }, 'mp4', report)
     const out = join(work, 'intro.mp4')
     report(null, 'Encoding the intro')
-    await run('ffmpeg', introArgs({ video, sting: join(AUDIO_DIR, 'sting.wav'), music: await optional(join(AUDIO_DIR, 'intro-music.mp3')), seconds: INTRO_SECONDS, frame, enc, out }), () => {})
+    await run('ffmpeg', introArgs({ video, sting: join(AUDIO_DIR, 'cues', 'yt-intro.wav'), music: await optional(join(AUDIO_DIR, 'intro-music.mp3')), seconds: INTRO_SECONDS, frame, enc, out }), () => {})
     pieces.push(out)
   }
 
@@ -279,8 +306,7 @@ export async function renderPublish(req: RenderRequest, source: SourceFacts, rep
       crop: req.crop,
       adjust,
       frame,
-      whoosh,
-      impact: join(AUDIO_DIR, 'impact.wav'),
+      sfx: join(AUDIO_DIR, 'cues', 'yt-outro.wav'),
       music: await optional(join(AUDIO_DIR, 'outro-music.mp3')),
       enc,
       out,

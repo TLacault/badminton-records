@@ -3,8 +3,8 @@ import type { ReelBrand, ReelProject } from '~~/shared/reel'
 import { rename, rm, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { activeClips, emptyProject, GRADES, migrateSongs, ORIENTATIONS, readAdjust, showsScoreboard, TRANSITIONS } from '~~/shared/reel'
-import { hasHyperframes, reelBrand, sanitiseBrand, scoreboardStills } from '../../utils/publish'
-import { stillsList } from '../../utils/publishFfmpeg'
+import { hasHyperframes, reelBrand, sanitiseBrand, scoreboardFrames } from '../../utils/publish'
+import { boardStills, stillsList } from '../../utils/publishFfmpeg'
 import {
   capabilities,
   exists,
@@ -175,22 +175,34 @@ export default defineEventHandler(async (event) => {
   // twice is a download, not a re-render.
   // `plan` changes when the render itself does, so a cached file made by an older one is not served.
   // The bookends' files are named after their picture and sound, so a re-made cue re-renders.
-  const name = renderName({ plan: 5, project, brand, blank, boards, bookends: [intro?.path, outro?.path], source: source.duration, hdr: source.hdr, songs: songs.map(s => s.facts.duration) })
+  const name = renderName({ plan: 6, project, brand, blank, boards, bookends: [intro?.path, outro?.path], source: source.duration, hdr: source.hdr, songs: songs.map(s => s.facts.duration) })
   const outputPath = join(OUT_DIR, `${name}.mp4`)
   const partPath = join(OUT_DIR, `${name}.part.mp4`)
 
   // The full video's scoreboard on every shot, when "print the score" is on.
   let scoreLists: (string | null)[] = []
   if (showsScoreboard(project) && boards.length && brandText && await hasHyperframes()) {
-    const stills = await scoreboardStills({ colour: brandText.colour, s1: brandText.outro.s1 ?? '', s2: brandText.outro.s2 ?? '' }, boards)
-    scoreLists = await Promise.all(activeClips(project).map(async (clip, i) => {
+    // Every clip's score changes in one render: each animates in from the board before it in its clip.
+    const board = (i: number) => boards[Math.min(i, boards.length - 1)]!
+    const clips = activeClips(project)
+    const seq = clips.flatMap(c => (c.marks ?? []).map((m, k) => [board(m.board), k ? board(c.marks![k - 1]!.board) : null] as [BoardState, BoardState | null]))
+    const frames = await scoreboardFrames({
+      colour: brandText.colour,
+      s1: brandText.outro.s1 ?? '',
+      s2: brandText.outro.s2 ?? '',
+      r1: brandText.outro.r1 ?? '',
+      r2: brandText.outro.r2 ?? '',
+    }, seq)
+    let next = 0
+    scoreLists = await Promise.all(clips.map(async (clip, i) => {
       const marks = clip.marks?.length ? clip.marks : null
       if (!marks) return null
-      const items = marks.map((m, k) => ({
-        path: stills[Math.min(m.board, stills.length - 1)]!,
-        // Output seconds: the source span divided by the speed.
-        seconds: ((marks[k + 1]?.at ?? clip.to - clip.from) - (k ? m.at : 0)) / clip.speed,
-      }))
+      const first = next
+      next += marks.length
+      // Output seconds: the source span divided by the speed.
+      const items = marks.flatMap((m, k) => frames[first + k]
+        ? boardStills(frames[first + k]!, ((marks[k + 1]?.at ?? clip.to - clip.from) - (k ? m.at : 0)) / clip.speed)
+        : [])
       const list = join(OUT_DIR, `${name}-score${i}.ffconcat`)
       await writeFile(list, stillsList(items))
       return list

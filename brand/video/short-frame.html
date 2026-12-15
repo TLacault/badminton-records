@@ -47,7 +47,8 @@
   #shine-bot { top: 1168px; }
 
   #brand { position: absolute; left: 0; right: 0; top: 180px; display: flex; align-items: center; justify-content: center; gap: 20px; }
-  #logo { height: 92px; }
+  #logo { width: 92px; height: 92px; }
+  #gl { position: absolute; inset: 0; width: 1080px; height: 1920px; pointer-events: none; }
   #word { font: italic 900 68px/0.9 "Barlow Condensed BR"; text-transform: uppercase; letter-spacing: .01em; }
   #word .red { color: var(--c); }
   #event { position: absolute; left: 60px; right: 60px; top: 300px; text-align: center; font: italic 700 50px/1.1 "Poppins BR"; letter-spacing: 2px; white-space: nowrap; }
@@ -58,6 +59,7 @@
   #place { position: absolute; right: 60px; top: 1209px; font: italic 700 28px/1 "Poppins BR"; letter-spacing: 3px; opacity: .85; }
   #ghost { position: absolute; left: -40px; right: -40px; top: 1420px; text-align: center; font: italic 900 260px/0.85 "Barlow Condensed BR"; text-transform: uppercase; color: transparent; -webkit-text-stroke: 3px rgba(255,255,255,.08); }
 </style>
+<script>window.__hf = window.__hf || {}; (window.__hf.buildReady ||= {}).logo = new Promise((r) => (window.__logoReady = r));</script>
 </head>
 <body>
 <div id="root" data-composition-id="short-frame" data-start="0" data-duration="8" data-width="1080" data-height="1920" data-fps="30">
@@ -76,7 +78,7 @@
     <div id="motes"></div>
   </div>
 
-  <div id="brand"><img id="logo" src="assets/tournois/logo.png" data-family="logo.png" alt=""><div id="word">Badminton <span class="red">Records</span></div></div>
+  <div id="brand"><div id="logo"></div><div id="word">Badminton <span class="red">Records</span></div></div>
   <div id="event" data-var-text="event">TOURNOIS DES VENDANGES 2026</div>
   <div id="detail" data-var-text="detail">DOUBLES HOMMES • QUARTS DE FINALE</div>
   <div id="versus"><span id="s1" data-var-text="s1">TIM &amp; ADRIEN</span><span id="vs">VS</span><span id="s2" data-var-text="s2" style="color:var(--c)">THOMAS &amp; ANTHONY</span></div>
@@ -88,6 +90,8 @@
   <div id="tag" data-var-text="tag">TOURNOIS</div>
   <div id="place" data-var-text="place">TALENCE · 24 NOVEMBRE 2026</div>
   <div id="ghost">Badminton<br>Records</div>
+  <!-- The logo in 3D parts (assets/3d/logo.js), drawn over #logo. -->
+  <canvas id="gl" width="1080" height="1920"></canvas>
 </div>
 <script src="assets/gsap-3.14.2.min.js"></script>
 <script>
@@ -171,7 +175,6 @@
     tl.fromTo(["#sl1", "#sl2"], { x: -320, skewX: -40 }, { x: 0, skewX: -24, duration: 0.6, ease: "expo.out", stagger: 0.07 }, 0.05);
     tl.fromTo(["#sl3", "#sl4"], { x: 320, skewX: -40 }, { x: 0, skewX: -24, duration: 0.6, ease: "expo.out", stagger: 0.07 }, 0.1);
     tl.fromTo(".orb", { opacity: 0, scale: 0.6 }, { opacity: 1, scale: 1, duration: 1.2, ease: "power2.out" }, 0.1);
-    tl.fromTo("#logo", { scale: 2.2, rotation: -12, opacity: 0, filter: "blur(12px)" }, { scale: 1, rotation: 0, opacity: 1, filter: "blur(0px)", duration: 0.45, ease: "back.out(1.6)" }, 0.12);
     tl.fromTo("#word", { x: 60, opacity: 0, filter: "blur(10px)" }, { x: 0, opacity: 1, filter: "blur(0px)", duration: 0.4, ease: "expo.out" }, 0.22);
     tl.fromTo("#event", { y: 34, opacity: 0, filter: "blur(10px)" }, { y: 0, opacity: 1, filter: "blur(0px)", duration: 0.45, ease: "expo.out" }, 0.32);
     tl.fromTo("#detail", { letterSpacing: "22px", opacity: 0 }, { letterSpacing: "3px", opacity: 1, duration: 0.55, ease: "expo.out" }, 0.4);
@@ -185,6 +188,30 @@
     tl.set({}, {}, 1.4);
   }
   window.__timelines["short-frame"] = tl;
+</script>
+<script type="module">
+  // The logo, whole: "in" spins it onto its place (0.12 → 0.6 s); the ambient loop turns it once at mid-loop
+  // and sways it on a period of the loop, so the loop's last frame meets its first.
+  import { logoScene, drive, seg, ease } from "./assets/3d/logo.js";
+  const v = (window.__hyperframes && window.__hyperframes.getVariables && window.__hyperframes.getVariables()) || {};
+  const mode = v.mode || "ambient";
+  const L = logoScene(document.getElementById("gl"), { colour: v.colour || "#cb2543" });
+  L.whole();
+  const box = document.getElementById("logo");
+  let x = box.offsetWidth / 2, y = box.offsetHeight / 2;
+  for (let el = box; el && el.id !== "root"; el = el.offsetParent) { x += el.offsetLeft; y += el.offsetTop; }
+  const LOOP = Number(document.getElementById("root").dataset.duration) || 8;
+  drive(L, (t) => {
+    if (mode === "in") {
+      const k = seg(t, 0.12, 0.6);
+      L.place(L.logo, x, y, Math.max(0.001, 92 * ease.back(k, 1.6)));
+      L.logo.rotation.set(0, -Math.PI * 3 * (1 - ease.out3(k)), 0);
+    } else {
+      L.place(L.logo, x, y, 92);
+      L.logo.rotation.set(0, Math.PI * 2 * ease.inOut3(seg(t, LOOP / 2, LOOP / 2 + 1)) + Math.sin((Math.PI * 2 * t) / LOOP) * 0.25, 0);
+    }
+    L.draw(t);
+  });
 </script>
 </body>
 </html>

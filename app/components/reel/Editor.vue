@@ -6,7 +6,7 @@ import type { ReelBrand, ReelClip, ReelJob, ReelProject, ReelSong, TimelinePiece
 import { ClipboardPaste, Keyboard, Copy, CopyPlus, Gauge, Image as ImageIcon, Metronome, MonitorPlay, Music, Pause, Play, Redo2, RotateCcw, Scissors, Sliders, Smartphone, Sparkles, MoveHorizontal, SquareSplitHorizontal, Trash2, Undo2, ZoomIn, ZoomOut } from '@lucide/vue'
 import ReelGuide from './Guide.vue'
 import { deriveMatch } from '~~/shared/badminton'
-import { boardAt, boardChanges, boardKey, cardText, clipDescription, clipEditMap, clipTitle, defaultThumbnailLines, defaultTitle, FAMILIES, familyOf, matchResult, readSettings, sideName, SITE_URL } from '~~/shared/publish'
+import { boardAt, boardChanges, boardKey, cardText, clipDescription, clipEditMap, clipTitle, defaultThumbnailLines, defaultTitle, FAMILIES, familyOf, matchResult, readSettings, sideName, sideRanks, SITE_URL } from '~~/shared/publish'
 import {
   clipFromRally,
   clipId,
@@ -237,6 +237,8 @@ const brand = computed<ReelBrand | null>(() => {
       s1b: (i.sides[0].full[1] ?? '').toUpperCase(),
       s2a: (i.sides[1].full[0] ?? '').toUpperCase(),
       s2b: (i.sides[1].full[1] ?? '').toUpperCase(),
+      r1: sideRanks(i, 0),
+      r2: sideRanks(i, 1),
       place: card.place,
     },
     outro: {
@@ -245,6 +247,8 @@ const brand = computed<ReelBrand | null>(() => {
       sets: result.sets.map(s => s.join('-')).join(','),
       winner: result.winner ? String(result.winner) : '',
       detail: [card.event, card.detail].filter(Boolean).join(' · '),
+      r1: sideRanks(i, 0),
+      r2: sideRanks(i, 1),
     },
   }
 })

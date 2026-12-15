@@ -7,10 +7,10 @@
     {"id":"kind","type":"enum","label":"Kind","default":"set","options":[{"value":"set","label":"End of set"},{"value":"break","label":"Break"}]},
     {"id":"title","type":"string","label":"Title","default":"FIN DU SET 1"},
     {"id":"score","type":"string","label":"Score of the set that ended","default":"21 – 17"},
-    {"id":"names","type":"string","label":"Sides, 'A · B' (used when s1/s2 are empty)","default":"TIM & ADRIEN · THOMAS & ANTHONY"},
+    {"id":"names","type":"string","label":"Sides, A · B (used when s1/s2 are empty)","default":"TIM & ADRIEN · THOMAS & ANTHONY"},
     {"id":"s1","type":"string","label":"Side 1","default":""},
     {"id":"s2","type":"string","label":"Side 2","default":""},
-    {"id":"sets","type":"string","label":"Every set so far, '21-17|18-21' (empty: this one only)","default":""}
+    {"id":"sets","type":"string","label":"Every set so far, 21-17|18-21 (empty: this one only)","default":""}
   ]'
 >
 <head>
@@ -19,147 +19,130 @@
   @font-face { font-family: "Barlow Condensed BR"; src: url("assets/fonts/BarlowCondensed-BlackItalic.ttf"); font-weight: 900; font-style: italic; }
   @font-face { font-family: "Poppins BR"; src: url("assets/fonts/Poppins-BoldItalic.ttf"); font-weight: 700; font-style: italic; }
   html, body { margin: 0; background: transparent; }
-  /* Transparent: laid over the match; the cut happens under the ink at 3.0 s (STING_CUT_SECONDS). */
-  #root { position: relative; width: 1920px; height: 1080px; overflow: hidden; --c: #cb2543; color: #fff; font-family: "Poppins BR"; }
-  .blade { position: absolute; top: -300px; height: 1680px; }
-  #ink { background: #08070a; }
-  #tex { position: absolute; inset: 0; background-size: cover; background-position: center; opacity: 0; mix-blend-mode: screen; }
-  #ghost { position: absolute; left: 50%; top: 50%; font: italic 900 760px/0.8 "Barlow Condensed BR"; color: transparent;
-           -webkit-text-stroke: 3px rgba(255,255,255,.07); white-space: nowrap; transform: translate(-50%, -54%); letter-spacing: -8px; }
-  #card { position: absolute; inset: 0; }
-  #label { position: absolute; left: 0; right: 0; top: 214px; display: flex; align-items: center; justify-content: center; gap: 22px; }
-  #logo { height: 92px; }
-  #title { font: italic 700 46px/1 "Poppins BR"; letter-spacing: 10px; }
-  #title b { color: var(--c); font-weight: 700; }
-  #board { position: absolute; left: 0; right: 0; top: 340px; height: 300px; display: grid; grid-template-columns: 1fr 360px 130px 360px 1fr; align-items: center; }
-  .side { font: italic 700 40px/1.15 "Poppins BR"; letter-spacing: 2px; }
-  #side1 { text-align: right; padding-right: 40px; }
-  #side2 { text-align: left; padding-left: 40px; }
-  .side .bar { display: block; height: 8px; margin-top: 18px; background: var(--c); transform: skewX(-24deg) scaleX(0); }
-  #side1 .bar { margin-left: auto; width: 220px; transform-origin: right center; }
-  #side2 .bar { width: 220px; transform-origin: left center; }
-  .num { font: italic 900 280px/0.8 "Barlow Condensed BR"; font-variant-numeric: tabular-nums; }
-  #v1 { text-align: right; padding-right: 10px; }
-  #v2 { text-align: left; padding-left: 10px; }
-  .num.lost { color: rgba(255,255,255,.38); }
-  #dash { width: 64px; height: 20px; margin: 0 auto; background: var(--c); transform: skewX(-24deg); }
-  #sets { position: absolute; left: 0; right: 0; top: 720px; display: flex; justify-content: center; gap: 18px; }
-  .pill { display: flex; align-items: baseline; gap: 16px; padding: 14px 30px 12px; border: 2px solid rgba(255,255,255,.18); transform: skewX(-12deg); }
-  .pill > * { transform: skewX(12deg); }
-  .pill .k { font: italic 700 22px/1 "Poppins BR"; letter-spacing: 4px; opacity: .6; }
-  .pill .v { font: italic 900 46px/1 "Barlow Condensed BR"; letter-spacing: 2px; }
-  .pill.now { border-color: var(--c); background: color-mix(in srgb, var(--c) 22%, transparent); }
-  .pill.now .k { opacity: 1; color: #fff; }
-  #tally { position: absolute; left: 0; right: 0; top: 860px; text-align: center; font: italic 700 26px/1 "Poppins BR"; letter-spacing: 8px; opacity: .7; }
-  #flash { position: absolute; inset: 0; background: radial-gradient(60% 45% at 50% 47%, color-mix(in srgb, var(--c) 55%, transparent), transparent 70%); opacity: 0; }
+  /*
+   * Transparent, laid over the match. The whole logo slides in and comes toward us, a circle grows from
+   * behind it until it covers the frame (0.95 s), the logo spins and shrinks away and the set card holds
+   * on a clean background; the cut happens under it at 3.0 s (STING_CUT_SECONDS). Then the logo spins back,
+   * the circle closes behind it onto the next point and the logo leaves the other way.
+   */
+  #root { position: relative; width: 1920px; height: 1080px; overflow: hidden; --c: #cb2543; color: #fff; }
+  .full { position: absolute; inset: 0; }
+  #card { clip-path: circle(0px at 50% 50%); }
+  #card .bg { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+  #card .shade { position: absolute; inset: 0; background: radial-gradient(70% 70% at 50% 45%, rgba(27,12,18,.72), rgba(8,7,10,.95) 75%); }
+  #ring { position: absolute; left: 50%; top: 50%; border-radius: 50%; border: 14px solid var(--c); box-sizing: border-box; transform: translate(-50%, -50%); }
+  #gl { position: absolute; inset: 0; width: 1920px; height: 1080px; }
+  .k { position: absolute; left: 0; right: 0; text-align: center; }
+  #fin { top: 270px; font: italic 900 110px/1 "Barlow Condensed BR"; letter-spacing: .02em; }
+  #fin b { color: var(--c); }
+  #score { top: 420px; display: flex; justify-content: center; align-items: center; gap: 60px; font: italic 900 200px/1 "Barlow Condensed BR"; font-variant-numeric: tabular-nums; }
+  #score .lo { color: rgba(255,255,255,.4); }
+  #score i { width: 30px; height: 8px; background: var(--c); }
+  #names { top: 660px; display: flex; justify-content: center; gap: 220px; font: italic 700 32px/1 "Poppins BR"; letter-spacing: 2px; }
+  #names > span { display: inline-flex; align-items: center; gap: 14px; }
+  #names .sep { width: 8px; height: 8px; background: var(--c); transform: rotate(45deg); }
+  #names .w { color: var(--c); }
+  #tally { top: 740px; display: flex; justify-content: center; gap: 14px; }
+  #tally div { font: italic 900 40px/1 "Barlow Condensed BR"; padding: 8px 18px 6px; border-radius: 6px; background: rgba(255,255,255,.1); box-shadow: inset 0 0 0 1px rgba(255,255,255,.14); opacity: .6; }
+  #tally div.now { opacity: 1; background: color-mix(in srgb, var(--c) 30%, transparent); box-shadow: inset 0 0 0 1px var(--c); }
 </style>
+<script>window.__hf = window.__hf || {}; (window.__hf.buildReady ||= {}).logo = new Promise((r) => (window.__logoReady = r));</script>
 </head>
 <body>
 <div id="root" data-composition-id="transition" data-start="0" data-duration="4" data-width="1920" data-height="1080" data-fps="30">
-  <div id="wipe" data-layout-allow-overflow data-layout-ignore>
-    <div class="blade" id="ink" style="left:-200px;width:2700px"></div>
-    <div class="blade" id="lead" style="left:-200px;width:420px;background:var(--c)"></div>
-    <div class="blade" id="edge" style="left:-200px;width:46px;background:#fff"></div>
-    <div class="blade" id="chase" style="left:-200px;width:180px;background:var(--c)"></div>
+  <div id="card" class="full" data-layout-allow-overflow>
+    <img class="bg" src="assets/tournois/background.jpg" data-family="background.jpg" alt=""><div class="shade"></div>
+    <div id="fin" class="k">FIN DU SET <b>1</b></div>
+    <div id="score" class="k"><span id="sa">0</span><i></i><span id="sb">0</span></div>
+    <div id="names" class="k"><span id="n1"></span><span id="n2"></span></div>
+    <div id="tally" class="k"></div>
   </div>
-  <div id="tex" data-layout-ignore></div>
-  <div id="ghost" data-layout-allow-overflow data-layout-ignore>SET 1</div>
-  <div id="flash" data-layout-ignore></div>
-  <div id="card">
-    <div id="label"><img id="logo" src="assets/tournois/logo.png" data-family="logo.png" alt=""><div id="title">FIN DU SET 1</div></div>
-    <div id="board">
-      <div class="side" id="side1"><span id="n1">TIM &amp; ADRIEN</span><i class="bar"></i></div>
-      <div class="num" id="v1">21</div>
-      <div><div id="dash"></div></div>
-      <div class="num" id="v2">17</div>
-      <div class="side" id="side2"><span id="n2">THOMAS &amp; ANTHONY</span><i class="bar"></i></div>
-    </div>
-    <div id="sets"></div>
-    <div id="tally"></div>
-  </div>
+  <div id="ring" data-layout-allow-overflow data-layout-ignore></div>
+  <canvas id="gl" width="1920" height="1080"></canvas>
 </div>
 <script src="assets/gsap-3.14.2.min.js"></script>
 <script>
+  const tl = gsap.timeline({ paused: true });
+  tl.set({}, {}, 4);
+  window.__timelines["transition"] = tl;
+</script>
+<script type="module">
+  import { logoScene, drive, seg, ease, clamp01 } from "./assets/3d/logo.js";
   const v = (window.__hyperframes && window.__hyperframes.getVariables && window.__hyperframes.getVariables()) || {};
-  const root = document.getElementById("root");
-  const $ = (id) => document.getElementById(id);
-  if (v.colour) root.style.setProperty("--c", v.colour);
-  const family = v.family || "tournois";
-  document.querySelectorAll("img[data-family]").forEach(function (img) { img.src = "assets/" + family + "/" + img.dataset.family; });
-  $("tex").style.backgroundImage = "url(assets/" + family + "/background.jpg)";
+  const $ = (s) => document.querySelector(s), PI = Math.PI;
+  const colour = v.colour || "#cb2543", family = v.family || "tournois";
+  $("#root").style.setProperty("--c", colour);
+  document.querySelectorAll("img[data-family]").forEach((img) => { img.src = `assets/${family}/${img.dataset.family}`; });
 
   const isSet = (v.kind || "set") === "set";
   const title = String(v.title || "FIN DU SET 1").toUpperCase();
-  const setNo = (title.match(/(\d+)\s*$/) || [, "1"])[1];
-  // "FIN DU SET 1": the number in the family colour.
-  $("title").innerHTML = title.replace(/(\d+)\s*$/, "<b>$1</b>");
-  $("ghost").textContent = "SET " + setNo;
-
-  const names = String(v.names || "").split("·").map((s) => s.trim());
-  $("n1").textContent = String(v.s1 || names[0] || "").toUpperCase();
-  $("n2").textContent = String(v.s2 || names[1] || "").toUpperCase();
-
+  const esc = (s) => s.replace(/[&<>"]/g, (c) => `&#${c.charCodeAt(0)};`);
+  $("#fin").innerHTML = esc(title).replace(/(\d+)\s*$/, "<b>$1</b>");
   const score = (String(v.score || "21 – 17").match(/\d+/g) || ["0", "0"]).map(Number);
   const won = score[0] >= score[1] ? 0 : 1;
-  $(won ? "v1" : "v2").classList.add("lost");
-
-  // Every set so far (this one last); the tally of sets won under it.
+  $(won ? "#sa" : "#sb").classList.add("lo");
+  const names = String(v.names || "").split("·").map((s) => s.trim());
+  [v.s1 || names[0] || "", v.s2 || names[1] || ""].forEach((n, i) => {
+    const el = $(`#n${i + 1}`);
+    el.innerHTML = String(n).toUpperCase().split(/\s*[&\/]\s*/).map(esc).join('<i class="sep"></i>');
+    if (i === won) el.classList.add("w");
+  });
+  // Every set so far (this one last).
   const history = String(v.sets || "").split("|").map((s) => (s.match(/\d+/g) || []).map(Number)).filter((s) => s.length === 2);
   if (!history.length) history.push(score);
-  history.forEach(function (s, i) {
-    const pill = document.createElement("div");
-    pill.className = "pill" + (i === history.length - 1 ? " now" : "");
-    pill.innerHTML = '<span class="k">SET ' + (i + 1) + '</span><span class="v">' + s[0] + " – " + s[1] + "</span>";
-    $("sets").appendChild(pill);
-  });
-  const tally = history.reduce((t, s) => (s[0] > s[1] ? [t[0] + 1, t[1]] : [t[0], t[1] + 1]), [0, 0]);
-  $("tally").textContent = history.length > 1 ? "SETS  " + tally[0] + " – " + tally[1] : "";
+  $("#tally").innerHTML = history.map((s, i) => `<div class="${i === history.length - 1 ? "now" : ""}">${s[0]} – ${s[1]}</div>`).join("");
+  // A plain break: the circle opens on the logo alone, which stays.
+  if (!isSet) for (const id of ["#fin", "#score", "#names", "#tally"]) $(id).style.display = "none";
 
-  if (!isSet) for (const id of ["title", "board", "sets", "tally", "ghost"]) $(id).style.display = "none";
+  const L = logoScene($("#gl"), { colour });
+  L.whole();
+  const COVER = Math.hypot(960, 540) + 20, OUT = 3.15;
 
-  const tl = gsap.timeline({ paused: true });
-  // In: the colour blade leads, a white edge rides it, the ink covers the frame by 0.55 s.
-  tl.fromTo("#lead", { x: -900, skewX: -24 }, { x: 2600, skewX: -24, duration: 0.65, ease: "power3.inOut" }, 0);
-  tl.fromTo("#edge", { x: -700, skewX: -24 }, { x: 2700, skewX: -24, duration: 0.6, ease: "power3.inOut" }, 0.06);
-  tl.fromTo("#ink", { x: -3400, skewX: -24 }, { x: -200, skewX: -24, duration: 0.5, ease: "power3.inOut" }, 0.05);
-  tl.fromTo("#tex", { opacity: 0, scale: 1.12 }, { opacity: 0.18, scale: 1, duration: 3.2, ease: "power2.out" }, 0.4);
-  tl.fromTo("#ghost", { xPercent: 6, opacity: 0 }, { xPercent: -4, opacity: 1, duration: 3.0, ease: "none" }, 0.35);
-
-  tl.fromTo("#logo", { scale: 1.9, opacity: 0, filter: "blur(10px)" }, { scale: 1, opacity: 1, filter: "blur(0px)", duration: 0.3, ease: "expo.out" }, 0.42);
-  // A plain break shows the logo alone, centred.
-  if (!isSet) tl.set("#label", { top: 494 }, 0);
-  const hold = isSet ? 3.3 : 1.1;
-
-  if (isSet) {
-    tl.fromTo("#title", { x: 40, opacity: 0, filter: "blur(8px)" }, { x: 0, opacity: 1, filter: "blur(0px)", duration: 0.3, ease: "expo.out" }, 0.48);
-    tl.fromTo("#side1", { x: -260, opacity: 0 }, { x: 0, opacity: 1, duration: 0.5, ease: "expo.out" }, 0.56);
-    tl.fromTo("#side2", { x: 260, opacity: 0 }, { x: 0, opacity: 1, duration: 0.5, ease: "expo.out" }, 0.56);
-    tl.fromTo("#dash", { scaleX: 0 }, { scaleX: 1, duration: 0.3, ease: "expo.out" }, 0.62);
-    // The score runs up from 0 to the set's score in 0.5 s, both sides together.
-    const run = { k: 0 };
-    tl.fromTo(".num", { opacity: 0, y: 30 }, { opacity: 1, y: 0, duration: 0.25, ease: "expo.out" }, 0.64);
-    tl.fromTo(run, { k: 0 }, {
-      k: 1, duration: 0.5, ease: "power2.out",
-      onUpdate: function () {
-        $("v1").textContent = Math.round(score[0] * run.k);
-        $("v2").textContent = Math.round(score[1] * run.k);
-      },
-    }, 0.66);
-    // The winner's number lands: a punch, a flash of colour, their bar drawn under their name.
-    const w = won ? "#v2" : "#v1";
-    tl.fromTo(w, { scale: 1.22 }, { scale: 1, duration: 0.45, ease: "expo.out" }, 1.16);
-    tl.fromTo("#flash", { opacity: 0 }, { keyframes: [{ opacity: 1, duration: 0.06 }, { opacity: 0, duration: 0.6, ease: "power2.out" }] }, 1.16);
-    tl.fromTo((won ? "#side2" : "#side1") + " .bar", { scaleX: 0 }, { scaleX: 1, duration: 0.4, ease: "expo.out" }, 1.2);
-    tl.fromTo(".pill", { y: 26, opacity: 0 }, { y: 0, opacity: 1, duration: 0.35, ease: "expo.out", stagger: 0.07 }, 1.34);
-    tl.fromTo("#tally", { opacity: 0 }, { opacity: 0.7, duration: 0.3, ease: "power2.out" }, 1.6);
+  function logoAt(t) {
+    const w = t - OUT;
+    let x = 0, z = 0, ry = 0, rz = 0, s = 520, on = true;
+    if (w < 0) {
+      const a = ease.out3(seg(t, 0, 0.6)), c = ease.inOut3(seg(t, 0, 0.65)), g = isSet ? ease.in3(seg(t, 1.0, 1.45)) : 0;
+      x = -1650 * (1 - a);
+      z = -5 * (1 - c) + 2.2 * c * (1 - g);
+      ry = 1.3 * (1 - a) + 3 * PI * g;
+      rz = 0.35 * (1 - a);
+      s *= 1 - g;
+      on = g < 1;
+    } else {
+      const g = isSet ? ease.out3(seg(w, 0, 0.3)) : 1, o = ease.in3(seg(w, 0.4, 0.85));
+      x = 1650 * o;
+      z = 2.2 * g * (1 - o) - 5 * o;
+      ry = -3 * PI * (1 - g) - 1.3 * o;
+      rz = -0.35 * o;
+      s *= g;
+      on = g > 0 && o < 1;
+    }
+    L.logo.visible = on;
+    L.place(L.logo, 960 + x, 540 + Math.sin(t * 1.6) * 6, Math.max(0.001, s), z);
+    L.logo.rotation.set(0.05, ry, rz);
   }
 
-  // Out: the card blurs away, the ink leaves to the right, a colour slash chases it.
-  tl.to("#card", { opacity: 0, filter: "blur(10px)", scale: 0.97, duration: 0.18, ease: "power2.in" }, hold);
-  tl.to(["#tex", "#ghost"], { opacity: 0, duration: 0.18, ease: "power2.in" }, hold);
-  tl.to("#ink", { x: 2600, skewX: -24, duration: 0.55, ease: "power3.inOut" }, hold + 0.05);
-  tl.fromTo("#chase", { x: -600, skewX: -24 }, { x: 2600, skewX: -24, duration: 0.55, ease: "power3.inOut" }, hold);
-  window.__timelines["transition"] = tl;
+  drive(L, (t) => {
+    const r = t < OUT ? COVER * ease.inOut3(seg(t, 0.45, 0.95)) : COVER * (1 - ease.inOut3(seg(t, OUT + 0.25, OUT + 0.7)));
+    $("#card").style.clipPath = `circle(${r}px at 50% 50%)`;
+    const ring = $("#ring");
+    ring.style.width = ring.style.height = `${2 * r + 14}px`;
+    ring.style.opacity = r > 1 && r < COVER - 2 ? 1 : 0; // only while it moves
+    logoAt(t);
+    // the information, once the logo has gone; out before it comes back
+    const c0 = 1.3, out = ease.in3(seg(t, OUT - 0.1, OUT + 0.15));
+    const f = ease.out5(seg(t, c0, c0 + 0.4)) * (1 - out);
+    $("#fin").style.transform = `translateY(${(1 - f) * 40}px)`; $("#fin").style.opacity = f;
+    const n = ease.out3(seg(t, c0 + 0.15, c0 + 0.8));
+    $("#sa").textContent = Math.round(score[0] * n); $("#sb").textContent = Math.round(score[1] * n);
+    $("#score").style.opacity = ease.out3(seg(t, c0 + 0.1, c0 + 0.35)) * (1 - out);
+    const p = ease.back(seg(t, c0 + 0.8, c0 + 1.1), 2.4);
+    $(won ? "#sb" : "#sa").style.transform = `scale(${1 + Math.sin(clamp01(p) * PI) * 0.12})`;
+    const g = ease.out5(seg(t, c0 + 0.9, c0 + 1.3)) * (1 - out);
+    $("#names").style.opacity = g; $("#tally").style.opacity = g; $("#tally").style.transform = `translateY(${(1 - g) * 24}px)`;
+    L.draw(t);
+  });
 </script>
 </body>
 </html>

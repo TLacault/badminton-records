@@ -48,6 +48,11 @@ export function sideName(info: MatchInfo, side: 0 | 1): string {
   return info.sides[side].first.join(' & ') || (side === 0 ? 'Joueur 1' : 'Joueur 2')
 }
 
+/** A side's ranks in its names' order, for the templates' rank chips: "D8,P10" ("" when unknown). */
+export function sideRanks(info: MatchInfo, side: 0 | 1): string {
+  return info.sides[side].ranks.map(r => (r ?? '').toUpperCase()).join(',')
+}
+
 /** A club as printed everywhere: "U.S.CHARTRONS BADMINTON" → "U.S.CHARTRONS" (a trailing "Badminton" says nothing on a badminton channel). */
 export function clubName(raw: string | null | undefined): string {
   return (raw ?? '').replace(/[\s.-]*badminton\s*$/i, '').trim()

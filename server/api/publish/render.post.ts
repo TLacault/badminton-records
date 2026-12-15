@@ -59,6 +59,7 @@ function sanitise(raw: Partial<RenderRequest>): RenderRequest {
     colour: /^#[0-9a-f]{6}$/i.test(String(raw.colour)) ? String(raw.colour) : '#cb2543',
     corner,
     sides: [text(raw.sides?.[0], 60), text(raw.sides?.[1], 60)],
+    ranks: [text(raw.ranks?.[0], 20), text(raw.ranks?.[1], 20)],
     crop,
     adjust: readAdjust(raw.adjust),
     outputHeight: [720, 1080, 1440, 2160].includes(Number(raw.outputHeight)) ? Number(raw.outputHeight) : null,

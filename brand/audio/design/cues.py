@@ -1,7 +1,7 @@
 """
-The cues: each bookend's sound. Few sounds, low: a whoosh in, one punch where
-the logo lands, a real racket smash on the VS or on the set's winning score, a
-whoosh out. Times come from the GSAP timelines in brand/video/*.html, each
+The cues: each bookend's sound, from the Fire kit. Few sounds, low: a fireball
+whoosh for each move of the logo, a flame burst where it lands or locks, a burst
+on the VS or on the set's winning score, a whoosh out. Times come from the GSAP timelines in brand/video/*.html, each
 sound one frame after its picture.
 
 An event is (time, kit sound, peak level in dBFS, alignment): `peak` puts the
@@ -14,7 +14,8 @@ from pathlib import Path
 import numpy as np
 from dsp import SR, peak_time, silence
 
-KIT = Path(__file__).resolve().parents[1] / "kit"
+# The Fire kit (CC0 fireball whooshes and flame bursts, brand/audio/SOURCES.md); the recorded kit is kit/ itself.
+KIT = Path(__file__).resolve().parents[1] / "kit" / "fire"
 FRAME = 1 / 30
 _cache = {}
 
@@ -46,15 +47,16 @@ def render(seconds, events, swap=None):
 
 
 def intro(details=True, offset=0.0, out_at=5.3):
-    """intro.html (offset 0) and short-intro.html (its match card comes 0.5 s later)."""
+    """intro.html (offset 0) and short-intro.html (its brand clears and its card comes 0.5 s later)."""
     ev = [
-        (0.08, "whoosh-soft", -20, "peak"),       # the slashes close in
-        (0.33, "hit-a", -10),                     # the logo lands
+        (0.45, "whoosh-low", -20, "peak"),        # the logo comes out of the depth, spinning
+        (0.8, "hit-a", -10),                      # it lands facing us, the brand shakes
     ]
     if details:
         ev += [
-            (2.55 + offset, "whoosh-b", -20, "peak"),  # the two sides fly in
-            (2.76 + offset, "smash-a", -12),           # VS: a racket on the shuttle
+            (2.2 + offset, "whoosh-soft", -23, "peak"),  # it turns once more and rises over the card
+            (2.55 + offset, "whoosh-b", -20, "peak"),    # the two sides fly in
+            (2.76 + offset, "smash-a", -12),             # VS: a racket on the shuttle
         ]
     ev.append((out_at + 0.45, "whoosh-a", -15, "peak"))  # the wipe into the match
     return ev
@@ -67,27 +69,40 @@ def outro(details=True, wipe_in=True, cta=False):
     if wipe_in:
         ev.append((0.12, "whoosh-soft", -20, "peak"))  # the ink wipes across
     if details:
-        ev.append((0.5, "whoosh-c", -24, "peak"))      # the result table opens
-    ev.append((end, "hit-b", -11))                     # the end screen lands
+        ev += [
+            (0.5, "whoosh-c", -24, "peak"),            # the result comes in
+            (3.5, "whoosh-low", -22, "peak"),          # the logo's layers fade in and press together
+            (4.4, "hit-a", -11),                       # it locks
+            (5.1, "whoosh-soft", -22, "peak"),         # it rises into the end card, turning
+        ]
+    ev.append((end, "hit-b", -12))                     # the end screen lands
     if cta:
         ev.append((end + 0.32, "whoosh-soft", -24, "peak"))  # the subscribe line
     return ev
 
 
 def transition(kind="set"):
-    """transition.html: the set card (or a plain break)."""
-    if kind != "set":
-        return [(0.32, "whoosh-a", -15, "peak"), (0.44, "hit-c", -14), (1.45, "whoosh-b", -18, "peak")]
-    return [
-        (0.32, "whoosh-a", -15, "peak"),  # the blade crosses, the ink covers
-        (1.16, "smash-a", -12),           # the winner's number lands
-        (3.62, "whoosh-b", -18, "peak"),  # the ink leaves
+    """transition.html: the logo slides in, a circle opens behind it, the set card, and back out."""
+    ev = [
+        (0.35, "whoosh-a", -16, "peak"),     # the logo slides in toward the camera
+        (0.75, "whoosh-low", -21, "peak"),   # the circle opens behind it over the frame
     ]
+    if kind == "set":
+        ev += [
+            (1.25, "whoosh-soft", -24, "peak"),  # the logo spins away to nothing
+            (2.1, "smash-a", -12),               # the set's winning score lands
+            (3.3, "whoosh-soft", -24, "peak"),   # the logo spins back in
+        ]
+    ev += [
+        (3.62, "whoosh-b", -18, "peak"),     # the circle closes onto the next point
+        (3.85, "whoosh-c", -23, "peak"),     # the logo slides off
+    ]
+    return ev
 
 
 CUES = {
     "yt-intro": (6.0, lambda: intro(details=True, out_at=5.3)),
-    "yt-set-card": (4.0, lambda: transition("set")),
+    "yt-set-card": (5.0, lambda: transition("set")),  # the last whoosh tails past the sting
     "yt-outro": (15.0, lambda: outro(details=True, wipe_in=False)),
     "highlights-intro": (6.0, lambda: intro(details=True, out_at=5.3)),
     "highlights-intro-short": (3.5, lambda: intro(details=False, out_at=2.85)),

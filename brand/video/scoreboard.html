@@ -2,11 +2,13 @@
 <html
   lang="fr"
   data-composition-variables='[
-    {"id":"colour","type":"color","label":"Family colour","default":"#cb2543"},
+    {"id":"colour","type":"color","label":"Colour","default":"#cb2543"},
     {"id":"s1","type":"string","label":"Side 1","default":"TIM & ADRIEN"},
     {"id":"s2","type":"string","label":"Side 2","default":"THOMAS & ANTHONY"},
+    {"id":"r1","type":"string","label":"Side 1 ranks","default":"D8,P10"},
+    {"id":"r2","type":"string","label":"Side 2 ranks","default":"R6,D7"},
     {"id":"corner","type":"enum","label":"Corner","default":"tl","options":[{"value":"tl","label":"Top left"},{"value":"tr","label":"Top right"},{"value":"bl","label":"Bottom left"},{"value":"br","label":"Bottom right"}]},
-    {"id":"states","type":"string","label":"Boards (JSON)","default":"[{\"sets\":[[0,0]],\"serving\":1,\"winner\":null},{\"sets\":[[1,0]],\"serving\":1,\"winner\":null},{\"sets\":[[21,17],[3,5]],\"serving\":2,\"winner\":null}]"}
+    {"id":"seq","type":"string","label":"Score changes (JSON: [board, previous board or null])","default":"[[{\"sets\":[[19,17]],\"serving\":1,\"winner\":null},null],[{\"sets\":[[20,17]],\"serving\":1,\"winner\":null},{\"sets\":[[19,17]],\"serving\":1,\"winner\":null}],[{\"sets\":[[20,18]],\"serving\":2,\"winner\":null},{\"sets\":[[20,17]],\"serving\":1,\"winner\":null}],[{\"sets\":[[21,18]],\"serving\":1,\"winner\":null},{\"sets\":[[20,18]],\"serving\":2,\"winner\":null}],[{\"sets\":[[21,18],[0,0]],\"serving\":1,\"winner\":null},{\"sets\":[[21,18]],\"serving\":1,\"winner\":null}],[{\"sets\":[[21,18],[0,1]],\"serving\":2,\"winner\":null},{\"sets\":[[21,18],[0,0]],\"serving\":1,\"winner\":null}]]"}
   ]'
 >
 <head>
@@ -16,83 +18,148 @@
   @font-face { font-family: "Poppins BR"; src: url("assets/fonts/Poppins-BoldItalic.ttf"); font-weight: 700; font-style: italic; }
   html, body { margin: 0; background: transparent; }
   /*
-   * A still per frame: frame i is board i. The render reads them as a PNG
-   * sequence and ffmpeg shows each for as long as that score stands.
+   * The Glass board. One slot of SLOT seconds per score change: the slot opens on the
+   * previous board and turns into the new one (digits flap, the logo flips over to the
+   * server, GAME POINT drops in) within 0.5 s, then holds. The render reads it as a PNG
+   * sequence; ffmpeg plays a change's frames, then holds its last one while that score stands.
    */
-  #root { position: relative; width: 1920px; height: 1080px; overflow: hidden; --c: #cb2543; color: #fff; }
-  .board { position: absolute; display: grid; grid-template-columns: 14px auto auto; background: rgba(8, 7, 10, .86); opacity: 0; }
-  .tl { left: 48px; top: 44px; } .tr { right: 48px; top: 44px; } .bl { left: 48px; bottom: 44px; } .br { right: 48px; bottom: 44px; }
-  .bar { grid-row: span 2; background: var(--c); }
-  .name { display: flex; align-items: center; gap: 14px; padding: 0 26px 0 20px; height: 62px; font: italic 700 30px/1 "Poppins BR"; letter-spacing: 1.5px; text-transform: uppercase; }
-  .serve { width: 14px; height: 14px; border-radius: 50%; background: var(--c); flex: none; }
-  .serve.off { background: transparent; }
-  .cells { display: flex; }
-  .cell { width: 64px; height: 62px; display: grid; place-items: center; font: italic 900 46px/1 "Barlow Condensed BR"; color: rgba(255,255,255,.5); }
-  .cell.live { background: var(--c); color: #fff; }
-  .cell.won { color: #fff; }
-  .row2 { border-top: 2px solid rgba(255,255,255,.08); }
-  .winner .name { color: var(--c); }
+  #root { position: relative; width: 1920px; height: 1080px; overflow: hidden; --c: #cb2543; --dk: #6a182a; color: #fff; }
+  #gl { position: absolute; inset: 0; width: 1920px; height: 1080px; pointer-events: none; z-index: 10; }
+  .num { font: italic 900 44px/1 "Barlow Condensed BR"; font-variant-numeric: tabular-nums; }
+  .lbl { font: italic 700 13px/1 "Poppins BR"; letter-spacing: 2.5px; text-transform: uppercase; }
+
+  #sb { position: absolute; perspective: 1400px; }
+  #sb.tl { left: 56px; top: 48px; } #sb.tr { right: 56px; top: 48px; } #sb.bl { left: 56px; bottom: 48px; } #sb.br { right: 56px; bottom: 48px; }
+  .body { position: relative; transform-style: preserve-3d; transform-origin: 0 50%; transform: rotateY(4deg); }
+  .face { position: relative; display: grid; grid-template-columns: 52px auto auto 64px; border-radius: 3px 10px 10px 3px; overflow: hidden;
+    background: rgba(14,12,18,.42); backdrop-filter: blur(16px) saturate(1.3); box-shadow: inset 0 0 0 1px rgba(255,255,255,.1), 0 18px 40px rgba(0,0,0,.25); }
+  .spine { position: absolute; left: 0; top: 0; bottom: 0; width: 7px; background: linear-gradient(180deg, color-mix(in srgb, var(--c), #fff 25%), var(--c) 40%, var(--dk)); z-index: 2; }
+  .row { display: contents; }
+  .cell { height: 50px; display: flex; align-items: center; }
+  .r2 .cell { border-top: 1px solid rgba(255,255,255,.08); }
+  .srv { padding-left: 7px; }
+  .who { gap: 10px; padding-right: 16px; white-space: nowrap; }
+  .pl { display: inline-flex; align-items: center; gap: 6px; font: italic 700 18px/1 "Poppins BR"; letter-spacing: .6px; text-transform: uppercase; }
+  .rk { font: 900 italic 13px/1 "Barlow Condensed BR"; letter-spacing: .5px; padding: 3px 5px 2px; border-radius: 3px; background: rgba(255,255,255,.12); color: rgba(255,255,255,.85); }
+  .sep { width: 6px; height: 6px; background: var(--c); transform: rotate(45deg); flex: none; }
+  .sets { justify-content: flex-end; overflow: hidden; }
+  .sets div:last-child { margin-right: 14px; }
+  .sets div { width: 34px; text-align: center; font-size: 28px; color: rgba(255,255,255,.4); }
+  .sets div.w { color: #fff; }
+  .pts { width: 64px; background: rgba(255,255,255,.1); color: rgba(255,255,255,.9); }
+  .pts.on { background: color-mix(in srgb, var(--c) 88%, transparent); color: #fff; }
+  .call { position: absolute; left: 20px; top: 100%; margin-top: 8px; padding: 8px 30px 7px 14px; background: var(--c); transform-origin: 0 0; clip-path: polygon(0 0, 100% 0, calc(100% - 12px) 100%, 0 100%); }
+  #sb.bl .call, #sb.br .call { top: auto; bottom: 100%; margin: 0 0 8px; transform-origin: 0 100%; }
+
+  /* split-flap digit */
+  .flip { position: relative; perspective: 220px; }
+  .flip .h { position: absolute; left: 0; right: 0; height: 50%; overflow: hidden; backface-visibility: hidden; background: inherit; }
+  .flip .h span { position: absolute; left: 0; right: 0; height: 200%; display: grid; place-items: center; }
+  .flip .t { top: 0; transform-origin: 50% 100%; } .flip .t span { top: 0; }
+  .flip .b { bottom: 0; transform-origin: 50% 0; } .flip .b span { bottom: 0; }
+  .flip::after { content: ""; position: absolute; left: 0; right: 0; top: 50%; height: 1px; background: rgba(0,0,0,.4); z-index: 5; }
 </style>
+<script>window.__hf = window.__hf || {}; (window.__hf.buildReady ||= {}).logo = new Promise((r) => (window.__logoReady = r));</script>
 </head>
 <body>
-<div id="root" data-composition-id="scoreboard" data-start="0" data-duration="320" data-width="1920" data-height="1080" data-fps="1">
-  <div id="boards"></div>
+<div id="root" data-composition-id="scoreboard" data-start="0" data-duration="3.6" data-width="1920" data-height="1080" data-fps="15">
+  <div id="sb"><div class="body">
+    <div class="face"><div class="spine"></div>
+      <div class="row r1"><div class="cell srv"></div><div class="cell who"></div><div class="cell sets"></div><div class="cell pts num flip"></div></div>
+      <div class="row r2"><div class="cell srv"></div><div class="cell who"></div><div class="cell sets"></div><div class="cell pts num flip"></div></div>
+    </div>
+    <div class="call lbl"></div>
+  </div></div>
+  <canvas id="gl" width="1920" height="1080"></canvas>
 </div>
 <script src="assets/gsap-3.14.2.min.js"></script>
 <script>
-  const v = (window.__hyperframes && window.__hyperframes.getVariables && window.__hyperframes.getVariables()) || {};
-  const root = document.getElementById("root");
-  if (v.colour) root.style.setProperty("--c", v.colour);
-  const corner = ["tl", "tr", "bl", "br"].includes(v.corner) ? v.corner : "tl";
-  const states = JSON.parse(v.states || "[]");
-  const names = [v.s1 || "", v.s2 || ""];
-  const host = document.getElementById("boards");
-
-  // Generated, not authored: one board per score, a stack the timeline flips through.
-  states.forEach((st, i) => {
-    const b = document.createElement("div");
-    b.className = `board ${corner}`;
-    b.id = `b${i}`;
-    const bar = document.createElement("div");
-    bar.className = "bar";
-    b.appendChild(bar);
-    for (const side of [0, 1]) {
-      const name = document.createElement("div");
-      name.className = "name" + (side ? " row2" : "") + (st.winner === side + 1 ? " winner" : "");
-      const dot = document.createElement("span");
-      dot.className = "serve" + (st.serving === side + 1 && !st.winner ? "" : " off");
-      name.appendChild(dot);
-      name.appendChild(document.createTextNode(names[side]));
-      b.appendChild(name);
-      const cells = document.createElement("div");
-      cells.className = "cells" + (side ? " row2" : "");
-      st.sets.forEach((score, k) => {
-        const live = k === st.sets.length - 1 && !st.winner;
-        const c = document.createElement("div");
-        c.className = "cell" + (live ? " live" : score[side] > score[1 - side] ? " won" : "");
-        c.textContent = String(score[side]);
-        cells.appendChild(c);
-      });
-      b.appendChild(cells);
-    }
-    // name, cells for side 1 then side 2: place them on the grid's two rows
-    host.appendChild(b);
-  });
-  // Grid: bar | names | cells, two rows.
-  for (const b of host.children) {
-    const [bar, n1, c1, n2, c2] = b.children;
-    n1.style.gridRow = "1"; c1.style.gridRow = "1"; n2.style.gridRow = "2"; c2.style.gridRow = "2";
-    n1.style.gridColumn = n2.style.gridColumn = "2"; c1.style.gridColumn = c2.style.gridColumn = "3";
-    bar.style.gridColumn = "1"; bar.style.gridRow = "1 / span 2";
-  }
-
+  // One slot per change; the server writes the root's length to seq.length × SLOT before rendering.
+  window.SLOT = 0.6;
   const tl = gsap.timeline({ paused: true });
-  states.forEach((_, i) => {
-    tl.set(`#b${i}`, { opacity: 1 }, i);
-    tl.set(`#b${i}`, { opacity: 0 }, i + 1);
-  });
-  tl.set({}, {}, 320);
+  tl.set({}, {}, Number(document.getElementById("root").dataset.duration));
   window.__timelines["scoreboard"] = tl;
+</script>
+<script type="module">
+  import { logoScene, drive, centreOf, seg, ease, clamp01 } from "./assets/3d/logo.js";
+  const v = (window.__hyperframes && window.__hyperframes.getVariables && window.__hyperframes.getVariables()) || {};
+  const $ = (s, r = document) => r.querySelector(s), $$ = (s, r = document) => [...r.querySelectorAll(s)];
+  const root = $("#root"), colour = v.colour || "#cb2543";
+  root.style.setProperty("--c", colour);
+  $("#sb").className = ["tl", "tr", "bl", "br"].includes(v.corner) ? v.corner : "tl";
+  const SEQ = JSON.parse(v.seq || "[]"), SLOT = window.SLOT;
+
+  // Names: partners split by a diamond, each with their rank chip.
+  const esc = (s) => s.replace(/[&<>"]/g, (c) => `&#${c.charCodeAt(0)};`);
+  [[v.s1, v.r1], [v.s2, v.r2]].forEach(([names, ranks], side) => {
+    const rk = String(ranks || "").split(",");
+    $(`.r${side + 1} .who`).innerHTML = String(names || "").split(" & ").map((n, i) =>
+      `<span class="pl">${esc(n.trim())}${rk[i]?.trim() ? `<span class="rk">${esc(rk[i].trim())}</span>` : ""}</span>`).join('<i class="sep"></i>');
+  });
+
+  // ponytail: 21 points, capped at 30, as every format the tagger logs today; pass the rules in when another one shows up.
+  const done = ([a, b]) => (Math.max(a, b) >= 21 && Math.abs(a - b) >= 2) || Math.max(a, b) >= 30;
+  const view = (board) => {
+    const sets = board.sets, last = sets.at(-1) ?? [0, 0], over = done(last) || board.winner;
+    return { p: last, prev: sets.slice(0, -1), over, s: over ? null : board.serving, won: over ? (board.winner ?? (last[0] > last[1] ? 1 : 2)) : null, n: sets.length, match: !!board.winner };
+  };
+  const setsWon = (prev, side) => prev.filter((g) => g[side] > g[1 - side]).length;
+  const call = (e) => {
+    if (e.won) return { text: e.match ? "MATCH" : `SET ${e.n}` };
+    for (const side of [0, 1]) {
+      const a = e.p[side], b = e.p[1 - side];
+      if ((a >= 20 && a > b) || a === 29) return { text: setsWon(e.prev, side) === 1 ? "MATCH POINT" : "GAME POINT" };
+    }
+    return null;
+  };
+
+  function flipInit(el) { el.innerHTML = '<div class="h t"><span></span></div><div class="h b"><span></span></div><div class="h t"><span></span></div><div class="h b"><span></span></div>'; }
+  function flip(el, o, n, p) {
+    const [ts, bs, tm, bm] = el.children;
+    if (o === n || p >= 1) p = 1;
+    ts.firstChild.textContent = n; bs.firstChild.textContent = p < 1 ? o : n;
+    tm.firstChild.textContent = o; bm.firstChild.textContent = n;
+    const a = ease.in3(clamp01(p * 2)), b = ease.back(clamp01(p * 2 - 1), 2.2);
+    tm.style.transform = `rotateX(${-90 * a}deg)`; tm.style.visibility = p < 0.5 ? "visible" : "hidden";
+    bm.style.transform = `rotateX(${90 * (1 - b)}deg)`; bm.style.visibility = p >= 0.5 && p < 1 ? "visible" : "hidden";
+  }
+  $$(".pts").forEach(flipInit);
+
+  // Serve indicator: the logo in 3D parts on the server's row; on a change it coin-flips over to the other row.
+  const L = logoScene($("#gl"), { colour, camera: "pixels", exposure: 1.2 });
+  L.whole();
+  const slots = $$(".srv");
+
+  drive(L, (t) => {
+    const i = Math.min(SEQ.length - 1, Math.max(0, Math.floor(t / SLOT + 1e-6)));
+    const [board, before] = SEQ[i] ?? [{ sets: [[0, 0]], serving: null, winner: null }, null];
+    const e = view(board), o = before ? view(before) : e;
+    const since = before ? t - i * SLOT : 9;
+    $$(".row").forEach((r, side) => {
+      const pts = $(".pts", r);
+      pts.classList.toggle("on", e.s === side + 1);
+      flip(pts, o.p[side], e.p[side], seg(since, 0, 0.45));
+      const sets = $(".sets", r);
+      sets.innerHTML = e.prev.map((g) => `<div class="num ${g[side] > g[1 - side] ? "w" : ""}">${g[side]}</div>`).join("");
+      const wid = (n) => (n ? 36 * n + 14 : 0), grow = e.prev.length !== o.prev.length ? ease.out3(seg(since, 0, 0.45)) : 1;
+      sets.style.width = `${wid(o.prev.length) + (wid(e.prev.length) - wid(o.prev.length)) * grow}px`;
+      const glow = e.won === side + 1 ? `color-mix(in srgb, ${colour} ${Math.round(30 * clamp01(since * 3))}%, transparent)` : "";
+      for (const c of [$(".who", r), $(".srv", r), sets]) c.style.background = glow;
+    });
+    const c = call(e), was = call(o), cl = $(".call"), cp = c ? (was?.text === c.text ? 1 : ease.back(seg(since, 0.15, 0.45), 1.6)) : 0;
+    cl.textContent = c ? c.text : ""; cl.style.transform = `scaleY(${cp}) translateX(${(1 - cp) * -16}px)`; cl.style.opacity = cp > 0 ? 1 : 0;
+
+    // the logo: on the server's slot; flipping across when the serve changes; shrinking away when the set is over
+    const from = o.s ?? e.s, to = e.s ?? o.s;
+    if (!from) { L.logo.visible = false; L.draw(t); return; }
+    L.logo.visible = true;
+    const q = ease.inOut3(seg(since, 0, 0.5)), [x0, y0] = centreOf(slots[from - 1], root), [x1, y1] = centreOf(slots[to - 1], root);
+    const move = from !== to, lift = move ? Math.sin(Math.PI * q) : 0;
+    const size = 38 * (1 + 0.25 * lift) * (e.s ? (o.s ? 1 : ease.back(q, 1.6)) : 1 - ease.in3(q));
+    L.place(L.logo, x0 + (x1 - x0) * q - 34 * lift, y0 + (y1 - y0) * q, Math.max(0.001, size), 200);
+    L.logo.rotation.set(0, (move ? Math.PI * 2 * q : 0) + 0.3, 0);
+    L.draw(t);
+  });
 </script>
 </body>
 </html>

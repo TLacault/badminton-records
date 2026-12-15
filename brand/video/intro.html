@@ -51,7 +51,10 @@
   #place { position: absolute; right: 0; top: 880px; padding: 22px 120px 20px 90px; background: var(--c); font: italic 700 40px/1 "Poppins BR"; letter-spacing: 3px; clip-path: polygon(40px 0, 100% 0, 100% 100%, 0 100%); }
   #corner { position: absolute; left: 60px; top: 60px; height: 0; }
   #wipe .slash { top: -300px; height: 1680px; }
+  #logo { width: 400px; }
+  #gl { position: absolute; inset: 0; width: 1920px; height: 1080px; pointer-events: none; }
 </style>
+<script>window.__hf = window.__hf || {}; (window.__hf.buildReady ||= {}).logo = new Promise((r) => (window.__logoReady = r));</script>
 </head>
 <body>
 <div id="root" data-composition-id="intro" data-start="0" data-duration="6" data-width="1920" data-height="1080" data-fps="30">
@@ -66,7 +69,7 @@
   </div>
 
   <div id="brand">
-    <img id="logo" src="assets/tournois/logo.png" data-family="logo.png" alt="">
+    <div id="logo"></div>
     <div id="word"><span id="w1">Badminton</span> <span id="w2" class="red">Records</span></div>
     <div id="hl" data-layout-allow-overflow>
       <div id="hl-line"></div>
@@ -87,6 +90,9 @@
     </div>
     <div id="place" data-var-text="place">TALENCE · 24 NOVEMBRE 2026</div>
   </div>
+
+  <!-- The logo in 3D parts (assets/3d/logo.js), drawn over the brand's #logo box. -->
+  <canvas id="gl" width="1920" height="1080"></canvas>
 
   <div id="wipe" class="full" data-layout-allow-overflow data-layout-ignore>
     <div class="slash" id="wp1" style="left:0;width:900px"></div>
@@ -142,9 +148,8 @@
   tl.fromTo("#sl3", { x: 500, skewX: -24 }, { x: -160, skewX: -24, duration: 0.5, ease: "expo.out" }, 0.05);
   tl.fromTo("#sl4", { x: 500, skewX: -24 }, { x: -340, skewX: -24, duration: 0.55, ease: "expo.out" }, 0.12);
 
-  // Logo slams in, the name snaps under it.
-  tl.fromTo("#logo", { scale: 2.6, opacity: 0, filter: "blur(16px)" }, { scale: 1, opacity: 1, filter: "blur(0px)", duration: 0.35, ease: "expo.out" }, 0.3);
-  tl.fromTo("#brand", { x: 0 }, { x: 0, keyframes: [{ x: -10, duration: 0.04 }, { x: 8, duration: 0.04 }, { x: -4, duration: 0.04 }, { x: 0, duration: 0.04 }] }, 0.62);
+  // The logo (3D, below) spins in and lands at 0.8 s; the brand shakes as it lands, the name snaps under it.
+  tl.fromTo("#brand", { x: 0 }, { x: 0, keyframes: [{ x: -10, duration: 0.04 }, { x: 8, duration: 0.04 }, { x: -4, duration: 0.04 }, { x: 0, duration: 0.04 }] }, 0.8);
   tl.fromTo("#w1", { opacity: 0, filter: "blur(8px)" }, { opacity: 1, filter: "blur(0px)", duration: 0.15, ease: "power4.out" }, 0.72);
   tl.fromTo("#w2", { opacity: 0, filter: "blur(8px)" }, { opacity: 1, filter: "blur(0px)", duration: 0.15, ease: "power4.out" }, 0.8);
 
@@ -176,6 +181,23 @@
   tl.fromTo("#wp2", { x: -3200, skewX: -24 }, { x: 0, skewX: -24, duration: 0.5, ease: "power3.in" }, details ? 5.42 : 2.97);
 
   window.__timelines["intro"] = tl;
+</script>
+<script type="module">
+  // The logo, whole from the start: out of the depth turning on its vertical axis (its back flashes by), it
+  // lands facing us at 0.8 s. With the card it then rises to the top and turns once more, and stays over the card.
+  import { logoScene, drive, seg, ease } from "./assets/3d/logo.js";
+  const v = (window.__hyperframes && window.__hyperframes.getVariables && window.__hyperframes.getVariables()) || {};
+  const details = String(v.details ?? "1") !== "0";
+  const L = logoScene(document.getElementById("gl"), { colour: v.colour || "#cb2543" });
+  L.whole();
+  const brandY = (String(v.highlights ?? "").trim() ? 150 : 230) + 200; // the #logo box's centre
+  drive(L, (t) => {
+    const k = seg(t, 0.05, 0.8), up = details ? ease.inOut3(seg(t, 1.9, 2.5)) : 0;
+    const land = seg(t, 0.8, 1.2), punch = Math.sin(land * Math.PI) * 0.05 * (1 - land);
+    L.place(L.logo, 960, brandY + (135 - brandY) * up, (400 + (170 - 400) * up) * (1 + punch), -28 * (1 - ease.out5(k)));
+    L.logo.rotation.set(Math.sin(t * 0.6) * 0.07, -Math.PI * 3 * (1 - ease.out3(k)) + Math.PI * 2 * up + Math.sin(t * 0.45) * 0.2, 0);
+    L.draw(t);
+  });
 </script>
 </body>
 </html>

@@ -93,6 +93,8 @@ export interface RenderRequest {
   corner: Corner
   /** Scoreboard and transition side labels. */
   sides: [string, string]
+  /** Each side's ranks, comma-separated in the names' order ("D8,P10"), for the rank chips. */
+  ranks?: [string, string]
   crop: CropRect | null
   adjust: Adjust
   outputHeight: number | null

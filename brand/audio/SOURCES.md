@@ -53,3 +53,28 @@ Drop these in and the render uses them; without them the intro and outro carry o
 Take them from the **YouTube Audio Library** (YouTube Studio → Audio library, filter "No attribution
 required"): cleared for monetised YouTube videos and never claimed by Content ID. Add a row above with the
 track name and its licence line.
+
+## Fire kit (`kit/fire/`, live) and the lab's other styles
+
+Alternative styles for the 3D bookends, same roles as `kit/`, cut by `brand/lab/kits.py` from Freesound previews.
+All **CC0**, each licence checked on its page. **Fire** was chosen (2026-12-15): its eight sounds are copied
+to `kit/fire/` and `design/cues.py` builds every cue from them; the recorded kit stays in `kit/` itself.
+
+| File | Source | Licence |
+|---|---|---|
+| `lab/kits/fire/whoosh-a.wav` | [Short-Fireball-Woosh](https://freesound.org/people/wjl/sounds/267887/) by wjl | CC0 |
+| `lab/kits/fire/whoosh-b.wav` | [Basic Fire Whoosh 2](https://freesound.org/people/LookIMadeAThing/sounds/260555/) by LookIMadeAThing | CC0 |
+| `lab/kits/fire/whoosh-c.wav` | [Basic Fire whoosh](https://freesound.org/people/LookIMadeAThing/sounds/260554/) by LookIMadeAThing | CC0 |
+| `lab/kits/fire/whoosh-soft.wav` | [fire-whoosh.wav](https://freesound.org/people/hnhnh/sounds/244926/) by hnhnh | CC0 |
+| `lab/kits/fire/whoosh-low.wav` | [Fireball, Woosh, Pass, fast](https://freesound.org/people/julianmateo_/sounds/522705/) by julianmateo_ | CC0 |
+| `lab/kits/fire/hit-a.wav` | [Fireball Explosion](https://freesound.org/people/Blankened/sounds/431174/) by Blankened | CC0 |
+| `lab/kits/fire/hit-b.wav` | [Flame Burst](https://freesound.org/people/magnuswaker/sounds/592572/) by magnuswaker | CC0 |
+| `lab/kits/fire/smash-a.wav` | [Fire Burst Flash](https://freesound.org/people/Za-Games/sounds/539972/) by Za-Games | CC0 |
+| `lab/kits/cyber/whoosh-a.wav` | [Cyber Swoosh_09](https://freesound.org/people/s-cheremisinov/sounds/402229/) by s-cheremisinov | CC0 |
+| `lab/kits/cyber/whoosh-b.wav` | [Cyberpunk Glitch Hologram Transition Whoosh](https://freesound.org/people/brktkrgll/sounds/856168/) by brktkrgll | CC0 |
+| `lab/kits/cyber/whoosh-c.wav` | [Glitch Transition](https://freesound.org/people/Qvantor/sounds/881742/) by Qvantor | CC0 |
+| `lab/kits/cyber/whoosh-soft.wav` | [digital_wooshes_eleven](https://freesound.org/people/emptysound/sounds/205991/) by emptysound | CC0 |
+| `lab/kits/cyber/whoosh-low.wav` | [Digital Data Whoosh](https://freesound.org/people/qubodup/sounds/222493/) by qubodup | CC0 |
+| `lab/kits/cyber/hit-a.wav` | [Impact 2](https://freesound.org/people/CAT-FOX_ALEX/sounds/864049/) by CAT-FOX_ALEX | CC0 |
+| `lab/kits/cyber/hit-b.wav` | [Cinematic Impact Climax Intro SFX](https://freesound.org/people/BurghRecords/sounds/415278/) by BurghRecords | CC0 |
+| `lab/kits/cyber/smash-a.wav` | [Hologram Panel Close - Optical Phase](https://freesound.org/people/oddwaveaudio/sounds/886118/) by oddwaveaudio | CC0 |

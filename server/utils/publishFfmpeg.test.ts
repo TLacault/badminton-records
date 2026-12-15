@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { bodyArgs, bodyWindows, frameFilter, outputFrame, segmentsIn, stillsIn, stillsList } from './publishFfmpeg'
+import { boardStills, bodyArgs, bodyWindows, frameFilter, outputFrame, segmentsIn, stillsIn, stillsList } from './publishFfmpeg'
 
 const SRC = { path: '/src.mp4', width: 3840, height: 2160, fps: '60/1', duration: 600, hasAudio: true }
 
@@ -72,5 +72,14 @@ describe('body pieces', () => {
     const stills = [{ path: '/a', from: 5 }, { path: '/b', from: 50 }, { path: '/c', from: 150 }]
     expect(stillsIn(stills, { from: 0, to: 120 })).toEqual([{ path: '/a', seconds: 50 }, { path: '/b', seconds: 70 }])
     expect(stillsIn(stills, { from: 120, to: 200 })).toEqual([{ path: '/b', seconds: 30 }, { path: '/c', seconds: 50 }])
+  })
+
+  it('plays a score change a frame at a time, then holds the settled board; a short span is cut', () => {
+    const b = { change: ['/c0', '/c1', '/c2'], hold: '/h' }
+    const long = boardStills(b, 2)
+    expect(long.map(x => x.path)).toEqual(['/c0', '/c1', '/c2', '/h'])
+    expect(long.reduce((t, x) => t + x.seconds, 0)).toBeCloseTo(2)
+    expect(boardStills(b, 0.1).map(x => x.path)).toEqual(['/c0', '/h'])
+    expect(boardStills({ change: [], hold: '/h' }, 3)).toEqual([{ path: '/h', seconds: 3 }])
   })
 })

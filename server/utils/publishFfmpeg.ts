@@ -151,7 +151,7 @@ export function bodyArgs(opts: {
 
   if (opts.transitions.length) {
     const labels = opts.transitions.map((_, k) => `[w${k}]`).join('')
-    f.push(`[${whooshIn}:a]volume=0.7,asplit=${opts.transitions.length}${labels}`)
+    f.push(`[${whooshIn}:a]asplit=${opts.transitions.length}${labels}`)
     opts.transitions.forEach((t, k) => {
       const ms = Math.round(t.at * 1000)
       f.push(`[w${k}]adelay=${ms}|${ms}[wd${k}]`)
@@ -236,14 +236,14 @@ export function outroArgs(opts: {
   crop: CropRect | null
   adjust?: string
   frame: Frame
-  whoosh: string
-  impact: string
+  /** The outro's sound, timed to its picture (brand/audio/cues/yt-outro.wav). */
+  sfx: string
   music: string | null
   enc: Encode
   out: string
 }): string[] {
   const { frame, seconds } = opts
-  const inputs = ['-i', opts.source.path, '-i', opts.overlay, '-i', opts.whoosh, '-i', opts.impact]
+  const inputs = ['-i', opts.source.path, '-i', opts.overlay, '-i', opts.sfx]
   if (opts.music) inputs.push('-i', opts.music)
   const f: string[] = []
   if (opts.clips.length) {
@@ -256,12 +256,9 @@ export function outroArgs(opts: {
   }
   f.push(`[1:v]${overlayScale(frame)}[ov]`)
   f.push(`[bg][ov]overlay=0:0:eof_action=repeat,format=yuv420p[v]`)
-  // Whoosh as the card arrives, the impact as the end screen lands (outro.html: 5.4 s).
-  f.push(`[2:a]adelay=100|100[w]`)
-  f.push(`[3:a]adelay=5400|5400[i]`)
-  const mix = ['[w]', '[i]']
+  const mix = ['[2:a]']
   if (opts.music) {
-    f.push(`[4:a]volume=0.55,afade=t=out:st=${seconds - 2}:d=2[m]`)
+    f.push(`[3:a]volume=0.55,afade=t=out:st=${seconds - 2}:d=2[m]`)
     mix.push('[m]')
   }
   f.push(`${mix.join('')}amix=inputs=${mix.length}:normalize=0,apad,atrim=0:${seconds}[a]`)
@@ -278,6 +275,23 @@ export function outroArgs(opts: {
 /** Joins the pieces without re-encoding. */
 export function joinArgs(list: string, out: string): string[] {
   return ['-y', '-v', 'error', '-nostdin', '-f', 'concat', '-safe', '0', '-i', list, '-c', 'copy', '-movflags', '+faststart', out]
+}
+
+/** brand/video/scoreboard.html is drawn at this rate: a score change is a few frames, then one held picture. */
+export const SB_FPS = 15
+export interface BoardFrames { change: string[], hold: string }
+
+/** One board shown for `seconds`: its change a frame at a time, then held. */
+export function boardStills(b: BoardFrames, seconds: number): { path: string, seconds: number }[] {
+  const out: { path: string, seconds: number }[] = []
+  let left = seconds
+  for (const path of b.change) {
+    if (left <= 1 / SB_FPS) break
+    out.push({ path, seconds: 1 / SB_FPS })
+    left -= 1 / SB_FPS
+  }
+  out.push({ path: b.hold, seconds: left })
+  return out
 }
 
 /** ffconcat for PNG stills: each held `to - from`; the last entry is repeated so its duration counts. */
