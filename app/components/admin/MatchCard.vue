@@ -9,8 +9,8 @@ import { TAGGING_STATES } from '~/utils/taggingStatus'
  * One match of the library: the raw recording and the three videos cut from
  * it, as one card. The picture is the full match on YouTube once it is up,
  * else the thumbnail it will go up with (drawn from the setup), else the raw.
- * The four tiles say where each video stands: a made video opens its page on
- * the site, the rest open their tool (made ones keep theirs in Manage).
+ * The four tiles say where each video stands: a made video opens its admin page,
+ * the rest open their tool (made ones keep theirs in Manage).
  * The next thing to do is the one tile in crimson.
  */
 export interface CardRow {
@@ -88,7 +88,7 @@ const tiles = computed<Tile[]>(() => {
       icon: TOOL[kind].icon,
       state: v ? (v.visibility === 'public' ? 'Public' : 'Hidden') : !raw ? '—' : tagged ? 'To make' : 'After tagging',
       tone: v ? 'done' : next ? 'next' : raw ? 'todo' : 'none',
-      to: v ? `/matches/${v.id}` : base && `${base}/${TOOL[kind].path}`,
+      to: v ? `/admin/matches/${v.id}` : base && `${base}/${TOOL[kind].path}`,
       tool: base && `${base}/${TOOL[kind].path}`,
       row: v,
     })
@@ -159,7 +159,7 @@ const publicLink = computed(() => `/matches/${(props.videos.match ?? lead.value)
         <span v-for="p in playersOf(lead)" :key="p.slot" class="rounded-md border border-line-strong px-1.5 py-0.5 text-xs text-ink-muted">{{ p.name }}</span>
       </div>
 
-      <!-- Where each video stands; a made one opens its page, the rest their tool. -->
+      <!-- Where each video stands; a made one opens its admin page, the rest their tool. -->
       <ul class="pointer-events-auto relative mt-1 grid grid-cols-2 gap-1.5 sm:grid-cols-4">
         <li v-for="t in tiles" :key="t.id" class="relative">
           <component
