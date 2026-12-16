@@ -35,6 +35,8 @@ const props = defineProps<{
 const emit = defineEmits<{ visibility: [id: string, current: string], status: [id: string, value: string] }>()
 
 const client = useSupabaseClient<Database>()
+// Resolved in script: Nuxt only rewrites it here; called from the template it stays a dead <nuxtlink> tag.
+const NuxtLink = resolveComponent('NuxtLink')
 const lead = computed(() => props.raw ?? props.videos.match ?? props.videos.highlights ?? props.videos.shorts!)
 const rawId = computed(() => props.raw?.id ?? null)
 
@@ -161,7 +163,7 @@ const publicLink = computed(() => `/matches/${(props.videos.match ?? lead.value)
       <ul class="pointer-events-auto relative mt-1 grid grid-cols-2 gap-1.5 sm:grid-cols-4">
         <li v-for="t in tiles" :key="t.id" class="relative">
           <component
-            :is="t.to ? resolveComponent('NuxtLink') : 'span'"
+            :is="t.to ? NuxtLink : 'span'"
             :to="t.to ?? undefined"
             class="flex min-h-12 items-center gap-2 rounded-xl border px-2.5 py-1.5 transition-[border-color,background-color,color,box-shadow,transform] duration-200 ease-brand hover:-translate-y-px"
             :class="[TILE[t.tone], t.row && t.id !== 'raw' ? 'pr-9' : '']"
