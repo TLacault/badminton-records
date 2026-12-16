@@ -162,7 +162,7 @@ const source = useReelSource(computed(() => match.value?.youtube_video_id ?? nul
 const { refresh: refreshCaps } = useReelCapabilities()
 
 // The tool a render runs through, mounted hidden at the bottom of the page.
-const tool = ref<{ ready: boolean, progress: number | null, message: string, run: (h: Height) => Promise<void> } | null>(null)
+const tool = ref<{ ready: boolean, why?: string, progress: number | null, message: string, run: (h: Height) => Promise<void> } | null>(null)
 const mounted = ref<'youtube' | 'highlights' | null>(null)
 // Renders in flight anywhere in this browser (the render ledger), by video.
 const live = { match: useLiveRender(matchId, 'match'), highlights: useLiveRender(matchId, 'highlights'), shorts: useLiveRender(matchId, 'shorts') }
@@ -200,6 +200,8 @@ async function renderWith(which: 'youtube' | 'highlights') {
       const ready = await waitFor(() => !!tool.value?.ready, 500, {
         ms: 120_000,
         message: which === 'highlights' ? 'Nothing to render: no starred rally?' : 'The YouTube edit could not be built',
+      }).catch((e: Error) => {
+        throw tool.value?.why ? new Error(`${e.message}: ${tool.value.why}`) : e
       })
       if (!ready) return false
       await tool.value!.run(state.value.height)

@@ -39,7 +39,7 @@ const route = useRoute()
 const matchId = props.matchId ?? route.params.id as string
 const client = useSupabaseClient<Database>()
 
-const { data: bundle } = await useAsyncData(`publish-${matchId}`, async () => {
+const { data: bundle, error: loadError } = await useAsyncData(`publish-${matchId}`, async () => {
   const [match, participants, rallies, setStarts, breaks] = await Promise.all([
     client.from('matches').select('*, match_types(slug, label)').eq('id', matchId).maybeSingle(),
     client.from('match_players').select('slot, player_id, players(*)').eq('match_id', matchId),
@@ -47,6 +47,9 @@ const { data: bundle } = await useAsyncData(`publish-${matchId}`, async () => {
     client.from('match_set_starts').select('*').eq('match_id', matchId),
     client.from('match_breaks').select('*').eq('match_id', matchId).order('idx'),
   ])
+  // A failed read throws, so it shows as an error instead of a match that never loads.
+  const failed = [match, participants, rallies, setStarts, breaks].find(r => r.error)?.error
+  if (failed) throw new Error(failed.message)
   return {
     match: match.data,
     participants: participants.data ?? [],
@@ -342,6 +345,12 @@ onMounted(() => {
 // output is exactly the one the Render button makes.
 defineExpose({
   ready: computed(() => !!plan.value && source.precise.value),
+  /** Why it is not ready, for the pipeline's failure message. */
+  why: computed(() => loadError.value ? `the match could not be loaded (${loadError.value.message})`
+    : !match.value ? 'the match was not found'
+      : !duration.value ? 'the video length is unknown'
+        : !source.precise.value ? 'the source video is not downloaded on this host'
+          : !plan.value ? 'the edit could not be built from the tags' : ''),
   progress: job.progress,
   message: computed(() => job.job.value?.message ?? ''),
   async run(height: number) {
