@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { boardStills, bodyArgs, bodyWindows, frameFilter, outputFrame, segmentsIn, stillsIn, stillsList } from './publishFfmpeg'
+import { boardStills, bodyArgs, bodyWindows, frameFilter, outputFrame, segmentsIn, SB_FPS, stillsIn, stillsList } from './publishFfmpeg'
 
 const SRC = { path: '/src.mp4', width: 3840, height: 2160, fps: '60/1', duration: 600, hasAudio: true }
 
@@ -79,7 +79,7 @@ describe('body pieces', () => {
     const long = boardStills(b, 2)
     expect(long.map(x => x.path)).toEqual(['/c0', '/c1', '/c2', '/h'])
     expect(long.reduce((t, x) => t + x.seconds, 0)).toBeCloseTo(2)
-    expect(boardStills(b, 0.1).map(x => x.path)).toEqual(['/c0', '/h'])
+    expect(boardStills(b, 1.5 / SB_FPS).map(x => x.path)).toEqual(['/c0', '/h'])
     expect(boardStills({ change: [], hold: '/h' }, 3)).toEqual([{ path: '/h', seconds: 3 }])
   })
 })

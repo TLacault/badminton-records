@@ -278,7 +278,7 @@ export function joinArgs(list: string, out: string): string[] {
 }
 
 /** brand/video/scoreboard.html is drawn at this rate: a score change is a few frames, then one held picture. */
-export const SB_FPS = 15
+export const SB_FPS = 60
 export interface BoardFrames { change: string[], hold: string }
 
 /** One board shown for `seconds`: its change a frame at a time, then held. */

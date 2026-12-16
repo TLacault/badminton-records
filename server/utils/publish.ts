@@ -67,7 +67,8 @@ async function hyperframes(
   variables: Record<string, string>,
   format: 'mp4' | 'mov' | 'png-sequence',
   report: Report,
-  extra: string[] = [],
+  // 60 fps: the 3D logo spins fast, and at 30 (or the board's old 15) it stepped visibly on a 60 fps film.
+  extra: string[] = ['--fps', '60'],
   /** Overrides the composition's length (the scoreboard: one slot per score change). */
   seconds?: number,
 ): Promise<string> {
