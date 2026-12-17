@@ -94,6 +94,15 @@ describe('buildRenderPlan', () => {
     expect(run(false, 20)).not.toContain('-stream_loop')
   })
 
+  it('applies a shot\'s own filter to that shot only, before the film\'s look', () => {
+    const a = makeClip(10, 20)
+    const plan = buildRenderPlan({ project: project({ clips: [a, makeClip(30, 40)] }), source, intro: null, outro: null, look: 'FILM', clipLooks: { [a.id]: 'SHOT' }, outputPath: '/out.mp4' })
+    const g = graph(plan)
+    expect(g.match(/SHOT/g)).toHaveLength(1)
+    expect(g.match(/FILM/g)).toHaveLength(2)
+    expect(g.indexOf('SHOT')).toBeLessThan(g.indexOf('FILM'))
+  })
+
   it('pads to black bands without a frame', () => {
     const plan = buildRenderPlan({ project: project({ clips: [makeClip(10, 20)] }), source, intro: null, outro: null, outputPath: '/out.mp4' })
     expect(graph(plan)).toContain('pad=1080:1920:0:560:color=black')

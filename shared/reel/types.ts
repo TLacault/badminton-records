@@ -25,7 +25,10 @@ export interface ReelClip {
   speed: number
   /** Punch-in. 1 is the frame as filmed, 1.4 is 40% closer. */
   zoom: number
+  /** Legacy look, before shots took the full filters; new picks reset it to 'none'. */
   grade: GradeId
+  /** This shot's filter (the same ones as the Look tab), applied under the film's look. */
+  adjust?: Adjust
   /** Overrides the caption built from the match. Empty falls back to it. */
   label: string
   /** The rally this was cut from, or null for a stretch picked by hand. */

@@ -46,6 +46,7 @@ function sanitise(raw: Partial<ReelProject>): ReelProject {
     speed: Math.round(clamp(clip.speed, 0.25, 4, 1) * 100) / 100,
     zoom: clamp(clip.zoom, 1, 3, 1),
     grade: GRADES.includes(clip.grade!) ? clip.grade! : 'none',
+    adjust: clip.adjust ? readAdjust(clip.adjust) : undefined,
     // Newlines and the filtergraph's own separators never belong in a caption,
     // whatever the person typing them had in mind.
     label: String(clip.label ?? '').replace(/[\r\n;\\]/g, ' ').slice(0, 120),
@@ -212,6 +213,7 @@ export default defineEventHandler(async (event) => {
   const plan = buildRenderPlan({
     project,
     look: await lookFilter(project.adjust),
+    clipLooks: Object.fromEntries(await Promise.all(project.clips.map(async c => [c.id, await lookFilter(c.adjust)] as const))),
     source,
     songs,
     intro,

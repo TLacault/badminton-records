@@ -1,10 +1,9 @@
 <script setup lang="ts">
-import type { SelectOption } from '~/components/ui/Select.vue'
 import type { BreakInput, DerivedMatch, RallyState } from '~~/shared/badminton'
-import type { GradeId, ReelClip as Clip } from '~~/shared/reel'
+import type { ReelClip as Clip } from '~~/shared/reel'
 import { ArrowDownWideNarrow, Check, Eye, FileVideo, Plus, Star, Undo2, Upload, Wand2 } from '@lucide/vue'
 import { highlightSpans } from '~~/shared/badminton'
-import { DEFAULT_LEAD_SECONDS, DEFAULT_TAIL_SECONDS, GRADES } from '~~/shared/reel'
+import { DEFAULT_LEAD_SECONDS, DEFAULT_TAIL_SECONDS } from '~~/shared/reel'
 
 /**
  * The Shots tab, beside the timeline: the selected shot's look, then the
@@ -45,8 +44,6 @@ function picked(event: Event) {
   if (file) emit('import', file)
 }
 
-const { t } = useI18n()
-
 const lead = ref(DEFAULT_LEAD_SECONDS)
 const tail = ref(DEFAULT_TAIL_SECONDS)
 const filter = ref<'starred' | 'all'>('starred')
@@ -61,13 +58,6 @@ const used = computed(() => {
   return n
 })
 
-const gradeOptions = computed<SelectOption<GradeId>[]>(() =>
-  GRADES.map(grade => ({ value: grade, label: t(`reel.grades.${grade}`) })),
-)
-const grade = computed({
-  get: () => props.selected?.grade ?? 'none',
-  set: (value: GradeId) => emit('patch', { grade: value }),
-})
 
 function clock(seconds: number, tenths = false) {
   const whole = Math.max(0, seconds)
@@ -99,7 +89,7 @@ function clock(seconds: number, tenths = false) {
             @input="emit('patch', { label: ($event.target as HTMLInputElement).value })"
           >
         </label>
-        <label class="block">
+        <label class="block sm:col-span-2">
           <span class="label">{{ $t('reel.zoom') }} · {{ selected.zoom.toFixed(2) }}×</span>
           <input
             type="range"
@@ -111,11 +101,9 @@ function clock(seconds: number, tenths = false) {
             @input="emit('patch', { zoom: Number(($event.target as HTMLInputElement).value) })"
           >
         </label>
-        <label class="block">
-          <span class="label">{{ $t('reel.grade') }}</span>
-          <UiSelect v-model="grade" class="mt-1.5" size="sm" :options="gradeOptions" :label="$t('reel.grade')" />
-        </label>
       </div>
+      <p class="mt-4 text-[0.6875rem] leading-relaxed text-ink-subtle">Filter for this shot only, under the film's look (Look tab).</p>
+      <AdminLookPresets class="mt-2" :model-value="selected.adjust" @update:model-value="adjust => emit('patch', { adjust, grade: 'none' })" />
     </div>
 
     <!-- An edit made elsewhere (Instagram Edits…): brand it here instead of cutting the match. -->

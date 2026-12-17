@@ -145,7 +145,7 @@ const GRADE_CSS: Record<string, string> = {
 }
 
 const frameStyle = computed(() => ({
-  filter: [GRADE_CSS[clip.value?.grade ?? 'none'], adjustCss(props.project.adjust)].filter(Boolean).join(' ') || 'none',
+  filter: [GRADE_CSS[clip.value?.grade ?? 'none'], adjustCss(clip.value?.adjust), adjustCss(props.project.adjust)].filter(Boolean).join(' ') || 'none',
   transform: `scale(${clip.value?.zoom ?? 1})`,
 }))
 

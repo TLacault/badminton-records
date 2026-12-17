@@ -46,6 +46,8 @@ export interface RenderInputs {
   scoreLists?: (string | null)[]
   /** The look's ffmpeg chain (server/utils/look.ts lookFilter), '' = none. */
   look?: string
+  /** Each shot's own filter chain, by clip id, applied before the film's look. */
+  clipLooks?: Record<string, string>
   outputPath: string
 }
 
@@ -125,6 +127,7 @@ function videoChain(
   height: number,
   hdr = false,
   look = '',
+  clipLook = '',
 ): string {
   const steps: string[] = ['setpts=PTS-STARTPTS']
   if (hdr) steps.push(HDR_TO_SDR)
@@ -138,6 +141,7 @@ function videoChain(
 
   const grade = GRADE_FILTERS[clip.grade]
   if (grade) steps.push(grade)
+  if (clipLook) steps.push(clipLook)
   if (look) steps.push(look)
 
   steps.push(
@@ -285,12 +289,12 @@ export function buildRenderPlan(inputs: RenderInputs): RenderPlan {
       args.push('-f', 'concat', '-safe', '0', '-i', list)
       const sb = index++
       filters.push(
-        `[${at}:v]${videoChain(clip, project, width, windowHeight, source.hdr, inputs.look)}[c${i}]`,
+        `[${at}:v]${videoChain(clip, project, width, windowHeight, source.hdr, inputs.look, inputs.clipLooks?.[clip.id])}[c${i}]`,
         `[${sb}:v]scale=${width}:${windowHeight},format=rgba[s${i}]`,
         `[c${i}][s${i}]overlay=0:0:eof_action=repeat,format=yuv420p[${out}]`,
       )
     }
-    else filters.push(`[${at}:v]${videoChain(clip, project, width, windowHeight, source.hdr, inputs.look)}[${out}]`)
+    else filters.push(`[${at}:v]${videoChain(clip, project, width, windowHeight, source.hdr, inputs.look, inputs.clipLooks?.[clip.id])}[${out}]`)
     if (portrait && frame) {
       // One looped input per clip, cut to its length: a single split frame
       // would buffer every picture until the last clip asks for it.
