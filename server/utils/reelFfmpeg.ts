@@ -141,7 +141,21 @@ function videoChain(
 
   const grade = GRADE_FILTERS[clip.grade]
   if (grade) steps.push(grade)
-  if (clipLook) steps.push(clipLook)
+  if (clipLook) {
+    const d = outSeconds(clip)
+    const fadeIn = Math.min(clip.adjustIn ?? 0, d)
+    const fadeOut = Math.min(clip.adjustOut ?? 0, d)
+    if (fadeIn > 0 || fadeOut > 0) {
+      // The filtered copy laid over the plain one, its alpha faded: the filter comes in from / goes back to the unfiltered picture.
+      const id = clip.id.replace(/\W/g, '')
+      const fades = [
+        fadeIn > 0 && `fade=t=in:st=0:d=${round(fadeIn)}:alpha=1`,
+        fadeOut > 0 && `fade=t=out:st=${round(d - fadeOut)}:d=${round(fadeOut)}:alpha=1`,
+      ].filter(Boolean).join(',')
+      steps.push(`split[o${id}][f${id}];[f${id}]${clipLook},format=yuva420p,${fades}[g${id}];[o${id}][g${id}]overlay=format=auto`)
+    }
+    else steps.push(clipLook)
+  }
   if (look) steps.push(look)
 
   steps.push(

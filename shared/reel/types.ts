@@ -29,6 +29,9 @@ export interface ReelClip {
   grade: GradeId
   /** This shot's filter (the same ones as the Look tab), applied under the film's look. */
   adjust?: Adjust
+  /** Seconds the shot's filter takes to come in from the unfiltered picture, and to go back out at its end. 0 = instant. */
+  adjustIn?: number
+  adjustOut?: number
   /** Overrides the caption built from the match. Empty falls back to it. */
   label: string
   /** The rally this was cut from, or null for a stretch picked by hand. */

@@ -3,7 +3,7 @@ import type { BreakInput, DerivedMatch, RallyState } from '~~/shared/badminton'
 import type { ReelClip as Clip } from '~~/shared/reel'
 import { ArrowDownWideNarrow, Check, Eye, FileVideo, Plus, Star, Undo2, Upload, Wand2 } from '@lucide/vue'
 import { highlightSpans } from '~~/shared/badminton'
-import { DEFAULT_LEAD_SECONDS, DEFAULT_TAIL_SECONDS } from '~~/shared/reel'
+import { DEFAULT_LEAD_SECONDS, DEFAULT_TAIL_SECONDS, isNeutral } from '~~/shared/reel'
 
 /**
  * The Shots tab, beside the timeline: the selected shot's look, then the
@@ -104,6 +104,17 @@ function clock(seconds: number, tenths = false) {
       </div>
       <p class="mt-4 text-[0.6875rem] leading-relaxed text-ink-subtle">Filter for this shot only, under the film's look (Look tab).</p>
       <AdminLookPresets class="mt-2" :model-value="selected.adjust" @update:model-value="adjust => emit('patch', { adjust, grade: 'none' })" />
+      <div v-if="selected.adjust && !isNeutral(selected.adjust)" class="mt-3 grid grid-cols-2 gap-3">
+        <label v-for="edge in (['adjustIn', 'adjustOut'] as const)" :key="edge" class="block">
+          <span class="label">{{ edge === 'adjustIn' ? 'Filter fades in' : 'Filter fades out' }} · {{ (selected[edge] ?? 0).toFixed(1) }}s</span>
+          <input
+            type="range" min="0" max="3" step="0.1"
+            class="mt-3 w-full accent-[var(--ui-accent)]"
+            :value="selected[edge] ?? 0"
+            @input="emit('patch', { [edge]: Number(($event.target as HTMLInputElement).value) })"
+          >
+        </label>
+      </div>
     </div>
 
     <!-- An edit made elsewhere (Instagram Edits…): brand it here instead of cutting the match. -->

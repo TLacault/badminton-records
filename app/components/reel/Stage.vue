@@ -1,9 +1,9 @@
 <script setup lang="ts">
-import type { ReelProject, ReelSong, TimelinePiece } from '~~/shared/reel'
+import type { Adjust, ReelProject, ReelSong, TimelinePiece } from '~~/shared/reel'
 import type { PieceMedia, ReelControls } from '~/composables/useReelPlayback'
 import { Pause, Play, SkipBack, SkipForward, Volume2, VolumeX } from '@lucide/vue'
 import type { BoardState } from '~~/shared/publish'
-import { adjustCss, FRAME_IN_SECONDS, SHORT_FRAME, showsScoreboard, songGain, songTimeAt } from '~~/shared/reel'
+import { ADJUST_KEYS, adjustCss, FRAME_IN_SECONDS, SHORT_FRAME, showsScoreboard, songGain, songTimeAt } from '~~/shared/reel'
 
 /**
  * The preview.
@@ -144,8 +144,18 @@ const GRADE_CSS: Record<string, string> = {
   faded: 'contrast(0.88) brightness(1.04) saturate(0.72)',
 }
 
+/** The shot's filter, scaled by how far it has faded in / out at the playhead (the render blends the two pictures; close enough). */
+const shotAdjust = computed(() => {
+  const c = clip.value
+  const p = piece.value
+  if (!c?.adjust || !p) return c?.adjust
+  const local = playback.position.value - p.startsAt
+  const k = Math.max(0, Math.min(1, c.adjustIn ? local / c.adjustIn : 1, c.adjustOut ? (p.outSeconds - local) / c.adjustOut : 1))
+  return Object.fromEntries(ADJUST_KEYS.map(key => [key, c.adjust![key] * k])) as unknown as Adjust
+})
+
 const frameStyle = computed(() => ({
-  filter: [GRADE_CSS[clip.value?.grade ?? 'none'], adjustCss(clip.value?.adjust), adjustCss(props.project.adjust)].filter(Boolean).join(' ') || 'none',
+  filter: [GRADE_CSS[clip.value?.grade ?? 'none'], adjustCss(shotAdjust.value), adjustCss(props.project.adjust)].filter(Boolean).join(' ') || 'none',
   transform: `scale(${clip.value?.zoom ?? 1})`,
 }))
 

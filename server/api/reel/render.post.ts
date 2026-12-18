@@ -47,6 +47,8 @@ function sanitise(raw: Partial<ReelProject>): ReelProject {
     zoom: clamp(clip.zoom, 1, 3, 1),
     grade: GRADES.includes(clip.grade!) ? clip.grade! : 'none',
     adjust: clip.adjust ? readAdjust(clip.adjust) : undefined,
+    adjustIn: clamp(clip.adjustIn, 0, 10, 0),
+    adjustOut: clamp(clip.adjustOut, 0, 10, 0),
     // Newlines and the filtergraph's own separators never belong in a caption,
     // whatever the person typing them had in mind.
     label: String(clip.label ?? '').replace(/[\r\n;\\]/g, ' ').slice(0, 120),

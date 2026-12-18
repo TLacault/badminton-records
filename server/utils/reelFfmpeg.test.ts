@@ -103,6 +103,13 @@ describe('buildRenderPlan', () => {
     expect(g.indexOf('SHOT')).toBeLessThan(g.indexOf('FILM'))
   })
 
+  it('fades a shot\'s filter in from and out to the unfiltered picture', () => {
+    const a = { ...makeClip(10, 20), adjustIn: 1, adjustOut: 2 }
+    const g = graph(buildRenderPlan({ project: project({ clips: [a] }), source, intro: null, outro: null, clipLooks: { [a.id]: 'SHOT' }, outputPath: '/out.mp4' }))
+    expect(g).toContain('SHOT,format=yuva420p,fade=t=in:st=0:d=1:alpha=1,fade=t=out:st=8:d=2:alpha=1')
+    expect(g).toMatch(/overlay=format=auto,.*scale=/)
+  })
+
   it('pads to black bands without a frame', () => {
     const plan = buildRenderPlan({ project: project({ clips: [makeClip(10, 20)] }), source, intro: null, outro: null, outputPath: '/out.mp4' })
     expect(graph(plan)).toContain('pad=1080:1920:0:560:color=black')
