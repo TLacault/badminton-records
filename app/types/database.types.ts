@@ -482,6 +482,57 @@ export type Database = {
           },
         ]
       }
+      tournaments: {
+        Row: {
+          badnet: Json | null
+          badnet_error: string | null
+          badnet_fetched_at: string | null
+          end_date: string | null
+          entries: Json | null
+          first_seen_at: string
+          id: string
+          listed_at: string
+          listing: Json
+          name: string
+          opened_at: string | null
+          poona: string
+          start_date: string
+          summary: Json | null
+        }
+        Insert: {
+          badnet?: Json | null
+          badnet_error?: string | null
+          badnet_fetched_at?: string | null
+          end_date?: string | null
+          entries?: Json | null
+          first_seen_at?: string
+          id: string
+          listed_at?: string
+          listing: Json
+          name: string
+          opened_at?: string | null
+          poona: string
+          start_date: string
+          summary?: Json | null
+        }
+        Update: {
+          badnet?: Json | null
+          badnet_error?: string | null
+          badnet_fetched_at?: string | null
+          end_date?: string | null
+          entries?: Json | null
+          first_seen_at?: string
+          id?: string
+          listed_at?: string
+          listing?: Json
+          name?: string
+          opened_at?: string | null
+          poona?: string
+          start_date?: string
+          summary?: Json | null
+        }
+        Relationships: []
+      }
     }
     Views: {
       [_ in never]: never

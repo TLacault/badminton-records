@@ -3,3 +3,11 @@ main = "worker.js"
 compatibility_date = "2026-10-01"
 workers_dev = false
 routes = [{ pattern = "myffbad-relay.timlacault.dev", custom_domain = true }]
+
+# Hourly tournament refresh: calls APP_URL/api/cron/tournaments, signed with
+# the same RELAY_KEY secret the app already holds as MYFFBAD_RELAY_KEY.
+[vars]
+APP_URL = "https://badminton-records.vercel.app"
+
+[triggers]
+crons = ["17 * * * *"]

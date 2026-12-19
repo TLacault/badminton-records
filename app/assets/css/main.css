@@ -519,6 +519,41 @@
   color: var(--ui-accent);
 }
 
+/* Toggle chip: a filter you switch on and off. On is a crimson outline and
+   tint, never a second hue. */
+@utility chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.375rem;
+  min-height: 2rem;
+  padding-inline: 0.75rem;
+  border-radius: 999px;
+  border: 1px solid var(--ui-line);
+  background-color: var(--ui-panel);
+  color: var(--ui-ink-muted);
+  font-size: 0.8125rem;
+  font-weight: 600;
+  white-space: nowrap;
+  cursor: pointer;
+  transition:
+    color 180ms var(--ease-brand),
+    border-color 180ms var(--ease-brand),
+    background-color 180ms var(--ease-brand),
+    transform 180ms var(--ease-brand);
+
+  &:hover { color: var(--ui-ink); border-color: var(--ui-line-strong); }
+  &:active { transform: scale(0.96); }
+}
+
+@utility chip-on {
+  color: var(--ui-accent);
+  border-color: color-mix(in oklab, var(--ui-accent) 55%, transparent);
+  background-color: var(--ui-accent-soft);
+  box-shadow: 0 0 18px -10px var(--ui-accent);
+
+  &:hover { color: var(--ui-accent); border-color: var(--ui-accent); }
+}
+
 /* ── Motion ───────────────────────────────────────────────────────────────── */
 
 @keyframes glow-pulse {

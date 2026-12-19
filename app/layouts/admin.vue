@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { Building2, ExternalLink, LogOut, Plus, Tags, UsersRound, Video } from '@lucide/vue'
+import { Building2, ExternalLink, LogOut, Plus, Tags, Trophy, UsersRound, Video } from '@lucide/vue'
 
 const client = useSupabaseClient()
 const { profile } = useCurrentProfile()
@@ -29,6 +29,7 @@ const matchTool = computed(() => route.meta.matchTool as 'view' | 'pipeline' | '
 const links = [
   { to: '/admin', label: 'Videos', icon: Video, exact: true },
   { to: '/admin/matches/new', label: 'New match', icon: Plus, exact: true },
+  { to: '/admin/tournaments', label: 'Tournaments', icon: Trophy, exact: false },
   { to: '/admin/players', label: 'Players', icon: UsersRound, exact: false },
   { to: '/admin/clubs', label: 'Clubs', icon: Building2, exact: false },
   { to: '/admin/match-types', label: 'Types', icon: Tags, exact: true },
