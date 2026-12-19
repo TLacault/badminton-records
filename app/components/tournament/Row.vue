@@ -129,7 +129,7 @@ const badges = computed(() => props.row.ours.map(o => ({
               <span v-if="row.waitlist" class="text-accent">+{{ row.waitlist }}</span>
             </div>
             <div class="mt-1 h-1 overflow-hidden rounded-full bg-line">
-              <div class="t-fill h-full rounded-full" :class="fill.over ? 'bg-brand' : 'bg-ink-subtle'" :style="{ '--w': `${fill.pct}%` }" />
+              <div class="t-fill h-full rounded-full" :class="fill.over ? 'bg-brand' : 'bg-ink-subtle'" :style="{ '--w': fill.pct / 100 }" />
             </div>
           </template>
           <span v-else class="text-xs text-ink-subtle">—</span>
@@ -244,7 +244,9 @@ const badges = computed(() => props.row.ours.map(o => ({
 
 <style scoped>
 .t-fill {
-  width: var(--w);
-  transition: width 600ms var(--ease-brand);
+  width: 100%;
+  transform: scaleX(var(--w));
+  transform-origin: left;
+  transition: transform 600ms var(--ease-brand);
 }
 </style>
